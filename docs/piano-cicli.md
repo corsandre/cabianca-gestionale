@@ -193,7 +193,7 @@ Ancora aperte:
 - Resta della fase 2: «Confronta con» in Analisi (curve allineate per giorno di ciclo), da fare quando il ciclo nuovo
   avrà qualche settimana di dati.
 
-**28/11/2026 — 3.6.2 preparata (non rilasciata: i maiali stavano mangiando).**
+**28/11/2026 — 3.6.2 rilasciata alle 18:50, dati corretti (fuori cucina 47 q, scelto da Andrea).**
 - Consegne di mangime: campo «di cui fuori cucina (q)»: la Soccida conta la bolla intera, la giacenza dei silos della
   cucina solo la parte entrata in cucina. Caso: bolla 019802 del 21/09, 147 q di cui 50 nel silos piccolo (non pesati).
 - Cicli a confronto: colonne peso vivo medio, resa macello (peso morto / vivo dei grassi riscontrati) e fuori cucina.
