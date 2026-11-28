@@ -73,6 +73,22 @@
 .cb-soc .griglia .vuota { border-color:#eceef1; color:var(--ink2); }
 .cb-soc .griglia .attuale { border-color:var(--rosa); }
 .cb-soc .c1 { background:#f4b89c; } .cb-soc .c2 { background:#fadccc; } .cb-soc .c3 { background:#e9eaee; } .cb-soc .c4 { background:#cfe0f6; } .cb-soc .c5 { background:#a3c6ef; }
+.cb-soc .tornado { display:grid; grid-template-columns:minmax(0,1fr); gap:0; }
+.cb-soc .t-riga { display:grid; grid-template-columns:minmax(150px,38%) minmax(0,1fr); align-items:center; min-height:24px; }
+.cb-soc .t-nome { font-weight:600; font-size:13px; margin-top:10px; padding:2px 0; border-top:1px solid var(--riga); }
+.cb-soc .t-et { font-size:12.5px; color:var(--ink2); display:flex; justify-content:space-between; gap:8px; padding-right:12px; white-space:nowrap; }
+.cb-soc .t-et .t-val { color:var(--ink); font-variant-numeric:tabular-nums; }
+.cb-soc .t-et.forte, .cb-soc .t-et.forte .t-val { color:var(--ink); font-weight:700; }
+.cb-soc .t-plot { position:relative; height:24px; }
+.cb-soc .t-griglia { position:absolute; top:0; bottom:0; border-left:1px solid #eceef1; }
+.cb-soc .t-griglia.zero { border-left:1px solid #8a8791; }
+.cb-soc .t-soglia { position:absolute; top:0; bottom:0; border-left:2px dashed var(--ink); z-index:2; }
+.cb-soc .t-barra { position:absolute; top:5px; height:14px; border-radius:4px; z-index:1; min-width:2px; }
+.cb-soc .t-asse .t-plot { height:18px; }
+.cb-soc .t-tacca { position:absolute; transform:translateX(-50%); font-size:11.5px; color:var(--ink2); white-space:nowrap; }
+.cb-soc .t-tacca:first-child { transform:none; } .cb-soc .t-tacca:last-child { transform:translateX(-100%); }
+@media (max-width:575px) { .cb-soc .t-riga { grid-template-columns:minmax(0,54%) minmax(0,1fr); } .cb-soc .t-et { font-size:11.5px; padding-right:8px; }
+    .cb-soc .t-tacca.meta { display:none; } }
 .cb-soc .leva { display:grid; grid-template-columns:minmax(110px,200px) minmax(0,1fr) minmax(0,1fr); gap:0 0; align-items:center; }
 .cb-soc .leva .nome { padding-right:12px; }
 .cb-soc .leva .sx, .cb-soc .leva .dx { display:flex; align-items:center; gap:8px; min-height:30px; font-size:12.5px; color:var(--ink2); white-space:nowrap; }
@@ -260,17 +276,34 @@
 
 {# ── LEVE ── #}
 {% if s.leve %}
+{% set L = s.leve %}
 <section id="leve" class="carta">
     <h2>Cosa sposta il risultato</h2>
-    <div class="nota">Effetto sul margine di una variazione alla volta, partendo dallo scenario attuale. In alto le leve che pesano di più.</div>
-    <div style="display:grid;gap:8px">
-        {% for l in s.leve %}<div class="leva">
-            <div class="nome">{{ l.nome }}</div>
-            <div class="sx"><span>{{ l.peggio }}</span><i style="width:{{ l.larghezza_peggio }}%;background:var(--{{ 'arancio' if l.peggio_negativo else 'blu' }})"></i></div>
-            <div class="dx"><i style="width:{{ l.larghezza_meglio }}%;background:var(--{{ 'blu' if l.meglio_positivo else 'arancio' }})"></i><span>{{ l.meglio }}</span></div>
-        </div>{% endfor %}
+    <div class="nota">Quanto cambia il margine (resa netta − minimo) se cambia una cosa sola, partendo dallo scenario attuale.
+        Tutte le righe hanno la stessa scala in euro: a sinistra quello che toglie, a destra quello che aggiunge. In alto le leve che pesano di più.</div>
+    <div class="nota" style="color:var(--ink)">
+        {% if L.sopra %}Oggi siete <b>sopra il minimo</b>: se il margine cala di più di <b>{{ L.soglia|replace('−', '') }}</b> si torna al minimo (linea tratteggiata).
+        {% else %}Oggi siete <b>al minimo</b>: per arrivare a premio il margine deve crescere di <b>{{ L.soglia|replace('+', '') }}</b> (linea tratteggiata).{% endif %}
+        {% if L.soglia_fuori %}La soglia è fuori da questa scala: nessuna leva da sola cambia l'esito.{% endif %}
+        In grassetto le variazioni che da sole cambiano l'esito.</div>
+    <div class="tornado" role="img" aria-label="Effetto sul margine di ogni leva, scala da {{ L.tacche[0].testo }} a {{ L.tacche[-1].testo }} euro">
+        <div class="t-riga t-asse"><div></div><div class="t-plot">{% for t in L.tacche %}<span class="t-tacca{{ ' meta' if loop.index in (2, 4) }}" style="left:{{ t.x }}%">{{ t.testo }}</span>{% endfor %}</div></div>
+        {% for r in L.righe %}
+        <div class="t-nome">{{ r.nome }}</div>
+        {% for v in r.variazioni %}
+        <div class="t-riga" title="{{ r.nome }}: {{ v.etichetta }} → {{ v.valore }} di margine">
+            <div class="t-et{{ ' forte' if v.cambia_esito }}">{{ v.etichetta }} <span class="t-val">{{ v.valore }}</span></div>
+            <div class="t-plot">
+                {% for t in L.tacche %}<i class="t-griglia{{ ' zero' if t.testo == '0' }}" style="left:{{ t.x }}%"></i>{% endfor %}
+                {% if L.soglia_x is not none %}<i class="t-soglia" style="left:{{ L.soglia_x }}%"></i>{% endif %}
+                <i class="t-barra" style="left:{{ v.da }}%;width:{{ v.larghezza }}%;background:var(--{{ 'blu' if v.positivo else 'arancio' }})"></i>
+            </div>
+        </div>
+        {% endfor %}
+        {% endfor %}
     </div>
-    <div class="leg"><span><i style="background:var(--arancio)"></i>toglie margine</span><span><i style="background:var(--blu)"></i>aggiunge margine</span></div>
+    <div class="leg"><span><i style="background:var(--arancio)"></i>toglie margine</span><span><i style="background:var(--blu)"></i>aggiunge margine</span>
+        <span><i style="background:none;border-left:2px dashed var(--ink);border-radius:0;width:2px"></i>{{ 'si perde il premio' if L.sopra else 'si arriva a premio' }}</span></div>
 </section>
 {% endif %}
 

@@ -150,14 +150,39 @@ def _griglia(sit, sce, contratto, premi_noti):
     return {"colonne": [f"ultimo {gm(d)}" for d in colonne], "righe": righe}
 
 
-def _leve(sit, sce, contratto):
+SCALE_LEVE = (500, 1000, 2000, 2500, 5000, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000)
+
+
+def _x_leva(v, scala):
+    """Posizione (0-100, zero al centro) di un effetto in euro sulla scala comune."""
+    return 50 + max(-1.0, min(1.0, v / scala)) * 50
+
+
+def _leve(sit, sce, contratto, margine):
+    """Grafico «Cosa sposta il risultato» (3.6.4): una scala in euro uguale per tutte le righe, zero al centro,
+    a sinistra quello che toglie margine e a destra quello che aggiunge, con la soglia del premio. Le barre
+    lunghe sono davvero tanti euro: la scala è fissa (non si allarga alla leva più grande se è piccola)."""
     elenco = S.leve(sit, sce, contratto)
-    massimo = max((max(abs(a), abs(b)) for _, _, a, _, b in elenco), default=1) or 1
-    return [{"nome": nome, "peggio": f"{et_a} {seur(a)}", "meglio": f"{seur(b)} {et_b}",
-             "larghezza_peggio": abs(a) / massimo * 62, "larghezza_meglio": abs(b) / massimo * 62,
-             # una leva può anche aiutare nel verso «peggio» (es. meno siero): il colore segue il segno
-             "peggio_negativo": a < 0, "meglio_positivo": b > 0}
-            for nome, et_a, a, et_b, b in elenco]
+    if not elenco:
+        return None
+    massimo = max(max(abs(a), abs(b)) for _, _, a, _, b in elenco)
+    scala = next((x for x in SCALE_LEVE if x >= massimo), SCALE_LEVE[-1])
+    righe = []
+    for nome, et_a, a, et_b, b in elenco:
+        variazioni = []
+        for etichetta, v in ((et_a, a), (et_b, b)):
+            x = _x_leva(v, scala)
+            variazioni.append({"etichetta": etichetta, "valore": seur(v), "positivo": v >= 0,
+                               "da": min(50, x), "larghezza": abs(x - 50),
+                               # passa la soglia del premio: da sotto a sopra o viceversa
+                               "cambia_esito": (margine < 0 <= margine + v) or (margine >= 0 > margine + v)})
+        righe.append({"nome": nome, "variazioni": variazioni})
+    soglia = -margine          # di quanto deve cambiare il margine per arrivare (o perdere) il premio
+    tacche = [{"x": _x_leva(v, scala), "testo": "0" if v == 0 else seur(v).replace(" €", "")}
+              for v in (-scala, -scala / 2, 0, scala / 2, scala)]
+    return {"righe": righe, "tacche": tacche, "scala": eur(scala),
+            "soglia_x": _x_leva(soglia, scala) if abs(soglia) <= scala else None,
+            "soglia_fuori": abs(soglia) > scala, "soglia": seur(soglia), "sopra": margine >= 0}
 
 
 def _quanto_reale(st):
@@ -434,7 +459,7 @@ def scheda(ciclo, par, args, url, oggi=None):
         "istogramma": _istogramma(sim),
         "per_peso": _per_peso(sit, sce, contratto, premi_noti) if in_stalla else [],
         "griglia": _griglia(sit, sce, contratto, premi_noti) if in_stalla else None,
-        "leve": _leve(sit, sce, contratto),
+        "leve": _leve(sit, sce, contratto, c.margine_eur),
         # elenchi
         "dati": _dati_da_aggiornare(ciclo, par, sit, sce, st, dettagli, contratto, url),
         "da_fare": _da_fare(ciclo, par, sit, dettagli),
