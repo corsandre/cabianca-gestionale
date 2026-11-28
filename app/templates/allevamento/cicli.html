@@ -97,7 +97,7 @@
 {% if modifica %}
 {% for r in righe if r.tipo == 'storico' %}
 <div class="modal fade" id="mod-storico-{{ r.id }}" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-dialog modal-lg"><div class="modal-content">
         <form method="post" action="{{ url_for('allevamento.ciclo_storico_salva', sid=r.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="modal-header"><h5 class="modal-title">{{ r.nome }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
