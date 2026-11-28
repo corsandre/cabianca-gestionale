@@ -258,7 +258,7 @@
             <tr>
                 <td>{{ c.data.strftime('%d/%m/%Y') }}</td>
                 <td>{{ c.ora.strftime('%H:%M') if c.ora else '–' }}</td>
-                <td class="fw-bold" style="color:#c2185b">{{ c.quantita_qli }}</td>
+                <td class="fw-bold" style="color:#c2185b">{{ c.quantita_qli }}{% if c.fuori_cucina_qli %}<div class="small fw-normal text-warning-emphasis text-nowrap" title="Conta nella Soccida (bolla intera) ma non nella giacenza dei silos della cucina">di cui {{ c.fuori_cucina_qli }} fuori cucina</div>{% endif %}</td>
                 <td>{{ c.tipo_mangime or '–' }}</td>
                 <td>{{ c.numero_bolla or '–' }}</td>
                 <td>{{ c.fornitore or '–' }}</td>
@@ -291,7 +291,7 @@
             {% endfor %}
         </tbody>
         <tfoot class="table-light fw-bold">
-            <tr><td colspan="2">Totale</td><td style="color:#c2185b">{{ tot_mangime }}</td><td colspan="6"></td></tr>
+            <tr><td colspan="2">Totale</td><td style="color:#c2185b">{{ tot_mangime }}{% if tot_fuori_cucina %}<div class="small fw-normal text-warning-emphasis">di cui {{ tot_fuori_cucina }} fuori cucina</div>{% endif %}</td><td colspan="6"></td></tr>
         </tfoot>
     </table>
     {% else %}<p class="text-muted p-3 mb-0">Nessuna consegna mangime registrata.</p>{% endif %}
@@ -319,9 +319,16 @@
                             <input type="time" name="ora" class="form-control" value="{{ c.ora.strftime('%H:%M') if c.ora else '' }}" required>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Quantità (qli)</label>
-                        <input type="number" name="quantita_qli" class="form-control" step="0.01" min="0" value="{{ c.quantita_qli }}" required>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Quantità della bolla (qli)</label>
+                            <input type="number" name="quantita_qli" class="form-control" step="0.01" min="0" value="{{ c.quantita_qli }}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">di cui fuori cucina (qli)</label>
+                            <input type="number" name="fuori_cucina_qli" class="form-control" step="0.01" min="0" value="{{ c.fuori_cucina_qli if c.fuori_cucina_qli else '' }}">
+                        </div>
+                        <div class="col-12 form-text">«Fuori cucina»: parte del camion messa in un silos non collegato alla cucina. Conta nella Soccida (bolla intera), non nella giacenza dei silos della cucina.</div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">
@@ -568,9 +575,15 @@
                             <input type="time" name="ora" class="form-control" required>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Quantità (qli)</label>
-                        <input type="number" name="quantita_qli" class="form-control" step="0.01" min="0" required>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Quantità della bolla (qli)</label>
+                            <input type="number" name="quantita_qli" class="form-control" step="0.01" min="0" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">di cui fuori cucina (qli)</label>
+                            <input type="number" name="fuori_cucina_qli" class="form-control" step="0.01" min="0" placeholder="di solito vuoto">
+                        </div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">

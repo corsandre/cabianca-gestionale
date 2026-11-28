@@ -979,6 +979,7 @@ def consegne():
     # binari tipo 88.05000000000001, visibili altrimenti nel totale.
     tot_siero = round(sum(c.quantita_qli for c in siero_list), 2)
     tot_mangime = round(sum(c.quantita_qli for c in mangime_list), 2)
+    tot_fuori_cucina = round(sum(c.fuori_cucina_qli or 0 for c in mangime_list), 2)
 
     from datetime import time as dt_time
     time_min = dt_time(0, 0)
@@ -998,7 +999,7 @@ def consegne():
     return render_template("allevamento/consegne.html",
                            ciclo=ciclo, tab=tab, fatture_siero=fatture_siero,
                            siero_list=siero_list, mangime_list=mangime_list,
-                           tot_siero=tot_siero, tot_mangime=tot_mangime,
+                           tot_siero=tot_siero, tot_mangime=tot_mangime, tot_fuori_cucina=tot_fuori_cucina,
                            scorta_mangime=stato_mangime(ciclo.id if ciclo and ciclo.in_avvio else None),
                            scorta_siero=stato_siero(),
                            scarti_siero=scarti_siero,
@@ -1455,7 +1456,7 @@ def consegne_mangime_new():
         qty = float(request.form["quantita_qli"])
         c = ConsegnaMangime(
             ciclo_id=ciclo.id, data=date.fromisoformat(data_str), ora=ora,
-            quantita_qli=qty,
+            quantita_qli=qty, fuori_cucina_qli=_fuori_cucina(qty),
             tipo_mangime=request.form.get("tipo_mangime", "").strip() or None,
             numero_bolla=request.form.get("numero_bolla", "").strip() or None,
             fornitore=request.form.get("fornitore", "").strip() or None,
@@ -1473,6 +1474,17 @@ def consegne_mangime_new():
             return jsonify(error=str(e)), 400
         flash(f"Errore: {e}", "danger")
     return redirect(url_for("allevamento.consegne", tab="mangime"))
+
+
+def _fuori_cucina(qty):
+    """«di cui fuori cucina» dal modulo (3.6.2): vuoto o 0 = niente; non più della bolla."""
+    testo = (request.form.get("fuori_cucina_qli") or "").strip().replace(",", ".")
+    if not testo:
+        return None
+    v = float(testo)
+    if v < 0 or v > qty:
+        raise ValueError("La parte fuori cucina deve stare tra 0 e la quantità della bolla.")
+    return v or None
 
 
 @bp.route("/consegne/mangime/<int:cid>/edit", methods=["POST"])
@@ -1495,6 +1507,7 @@ def consegne_mangime_edit(cid):
         c.data = date.fromisoformat(data_str)
         c.ora = dt_time.fromisoformat(ora_str)
         c.quantita_qli = float(request.form["quantita_qli"])
+        c.fuori_cucina_qli = _fuori_cucina(c.quantita_qli)
         c.tipo_mangime = request.form.get("tipo_mangime", "").strip() or None
         c.numero_bolla = request.form.get("numero_bolla", "").strip() or None
         c.fornitore = request.form.get("fornitore", "").strip() or None

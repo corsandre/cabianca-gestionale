@@ -192,3 +192,11 @@ Ancora aperte:
   non scritta; ciclo 5 iniziale 4.000 kg (il 4 non ha la finale: avviso); 5 → 6: 10.000 kg; 6 → 05/2026: 3.000 kg.
 - Resta della fase 2: «Confronta con» in Analisi (curve allineate per giorno di ciclo), da fare quando il ciclo nuovo
   avrà qualche settimana di dati.
+
+**28/11/2026 — 3.6.2 preparata (non rilasciata: i maiali stavano mangiando).**
+- Consegne di mangime: campo «di cui fuori cucina (q)»: la Soccida conta la bolla intera, la giacenza dei silos della
+  cucina solo la parte entrata in cucina. Caso: bolla 019802 del 21/09, 147 q di cui 50 nel silos piccolo (non pesati).
+- Cicli a confronto: colonne peso vivo medio, resa macello (peso morto / vivo dei grassi riscontrati) e fuori cucina.
+- Dopo il rilascio: copiare `data/cicli_excel.json` aggiornato sul server e lanciare `data/_correggi_3_6_2.py` (prima
+  senza, poi con `--applica`): bolla 019802 a 147 q con 50 fuori cucina, giacenza iniziale Soccida 05/2026 a 3.000 kg,
+  peso vivo e resa dei cicli storici.

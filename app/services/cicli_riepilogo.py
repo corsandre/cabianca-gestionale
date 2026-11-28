@@ -19,7 +19,7 @@ from app import db
 CAMPI = ("capi_entrati", "capi_cabianca", "capi_usciti", "morti", "giacenza_iniziale_kg", "mangime_bolle_kg",
          "giacenza_finale_kg", "mangime_consumato_kg", "carne_kg", "indice", "premi_perc", "siero_eur", "resa_eur",
          "minimo_eur", "giorni_pagati", "anticipi_eur", "netto_eur", "pagato_eur", "a_premio", "margine_eur",
-         "capi_macello", "definitivo")
+         "capi_macello", "definitivo", "peso_vivo_medio_kg", "resa_macello_perc", "fuori_cucina_kg")
 
 # Cicli 1-6 dall'Excel (fogli «Ciclo N gg/mm/aaaa»): B4 posti, B8 ricevuti, I17 suini dell'agriturismo, G41 consegnati,
 # B16 morti, O8/O7 giacenze, P57 bolle, E17 mangime consumato, I41 carne, B19 indice, B22 premi, Esselunga, E13 siero,
@@ -128,6 +128,15 @@ def dati_correnti(ciclo):
         anticipi_eur=c.anticipi_eur, netto_eur=c.netto_eur, pagato_eur=c.pagato_eur, a_premio=c.a_premio,
         margine_eur=c.margine_eur, capi_macello=st.capi_macello,
     )
+    # peso vivo medio dalle bolle dei carichi, resa al macello dei grassi riscontrati, mangime fuori cucina (3.6.2)
+    con_peso = [k for k in sit.carichi if k.peso_vivo_kg]
+    capi_peso = sum(k.capi for k in con_peso)
+    r["peso_vivo_medio_kg"] = sum(k.capi * k.peso_vivo_kg for k in con_peso) / capi_peso if capi_peso else None
+    resa = S.resa_media(sit.carichi)
+    r["resa_macello_perc"] = resa * 100 if resa else None
+    from app.models import ConsegnaMangime
+    r["fuori_cucina_kg"] = (db.session.query(db.func.sum(ConsegnaMangime.fuori_cucina_qli))
+                            .filter_by(ciclo_id=ciclo.id).scalar() or 0) * 100
     r["giacenza_finale_stimata"] = par.giacenza_finale_kg is None
     r["definitivo"] = bool(ciclo.chiuso and par.giacenza_finale_kg is not None and par.premi_noti
                            and sit.capi_presenti == 0 and all(k.riscontrato or k.scarto for k in sit.carichi))

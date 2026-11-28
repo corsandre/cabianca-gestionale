@@ -594,10 +594,17 @@ class ConsegnaMangime(db.Model):
     ciclo_id = db.Column(db.Integer, db.ForeignKey("cicli_v2.id"), nullable=False)
     data = db.Column(db.Date, nullable=False)
     ora = db.Column(db.Time)
-    quantita_qli = db.Column(db.Float, nullable=False)
+    quantita_qli = db.Column(db.Float, nullable=False)       # quella della bolla (Veronesi)
+    # 3.6.2: parte del camion messa fuori dai silos della cucina (es. in un silos non collegato): conta nella Soccida
+    # (bolla intera) ma non nella giacenza dei silos della cucina
+    fuori_cucina_qli = db.Column(db.Float)
     tipo_mangime = db.Column(db.String(100))
     numero_bolla = db.Column(db.String(50))
     fornitore = db.Column(db.String(200))
+
+    @property
+    def in_cucina_qli(self):
+        return self.quantita_qli - (self.fuori_cucina_qli or 0)
     note = db.Column(db.Text)
     bolla_path = db.Column(db.String(300))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -925,6 +932,9 @@ class CicloStorico(db.Model):
     giorni_pagati = db.Column(db.Integer)
     anticipi_eur = db.Column(db.Float)
     saldo_eur = db.Column(db.Float)               # bonifico ricevuto a saldo
+    peso_vivo_medio_kg = db.Column(db.Float)      # dalle bolle dei carichi (3.6.2)
+    resa_macello_perc = db.Column(db.Float)       # peso morto / peso vivo (3.6.2)
+    fuori_cucina_kg = db.Column(db.Float)         # mangime delle bolle non passato dai silos della cucina (3.6.2)
     controllato = db.Column(db.Boolean, default=False)
     note = db.Column(db.Text)
 

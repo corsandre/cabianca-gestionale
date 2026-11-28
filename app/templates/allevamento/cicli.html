@@ -32,9 +32,9 @@
         <tr>
             <th>Ciclo</th><th>Periodo</th><th class="num">Giorni</th>
             <th class="num gruppo">Entrati</th><th class="num" title="Suini di Fattoria Ca' Bianca, esclusi dal conto">di cui Ca' Bianca</th><th class="num">Usciti</th><th class="num">Morti</th><th class="num">Mortalità</th>
-            <th class="num gruppo" title="Mangime nei silos a inizio ciclo">Giacenza iniziale (t)</th><th class="num">Bolle (t)</th><th class="num" title="Mangime nei silos a fine ciclo">Giacenza finale (t)</th><th class="num">Consumato (t)</th><th class="num">kg a capo</th>
-            <th class="num gruppo">Carne (t)</th><th class="num">Peso morto medio</th><th class="num">Indice</th><th class="num">Premi %</th>
-            <th class="num gruppo">Resa</th><th class="num">Siero</th><th class="num">Minimo</th><th class="num">Netto</th><th>Premio</th><th class="num">Saldo / liquidato</th>
+            <th class="num gruppo" title="Mangime nei silos a inizio ciclo">Giacenza iniziale (t)</th><th class="num">Bolle (t)</th><th class="num" title="Mangime nei silos a fine ciclo">Giacenza finale (t)</th><th class="num">Consumato (t)</th><th class="num" title="Mangime delle bolle messo fuori dai silos della cucina: conta nella Soccida">di cui fuori cucina (t)</th><th class="num">kg a capo</th>
+            <th class="num gruppo">Peso vivo medio</th><th class="num" title="Peso morto / peso vivo dei grassi riscontrati">Resa macello</th><th class="num">Carne (t)</th><th class="num">Peso morto medio</th><th class="num">Indice</th><th class="num">Premi %</th>
+            <th class="num gruppo" title="Compenso a resa: valore della tabella × carne × premi">Resa (€)</th><th class="num">Siero</th><th class="num">Minimo</th><th class="num">Netto</th><th>Premio</th><th class="num">Saldo / liquidato</th>
             {% if modifica %}<th></th>{% endif %}
         </tr>
     </thead>
@@ -54,8 +54,11 @@
             <td class="num">{{ t(r.mangime_bolle_kg) }}</td>
             <td class="num">{{ t(r.giacenza_finale_kg) }}{% if r.giacenza_finale_stimata %}<span class="text-muted small" title="Stimata: manca la giacenza finale comunicata"> *</span>{% endif %}</td>
             <td class="num {{ 'table-warning' if r.consumato_diverso }}">{{ t(r.mangime_consumato_kg) }}</td>
+            <td class="num">{% if r.fuori_cucina_kg %}{{ t(r.fuori_cucina_kg) }}{% else %}{{ n(none) }}{% endif %}</td>
             <td class="num">{{ n(r.mangime_capo_kg) }}</td>
-            <td class="num gruppo">{{ t(r.carne_kg) }}</td>
+            <td class="num gruppo">{{ n(r.peso_vivo_medio_kg, 1) }}</td>
+            <td class="num">{% if r.resa_macello_perc is not none %}{{ n(r.resa_macello_perc, 2) }}%{% else %}{{ n(none) }}{% endif %}</td>
+            <td class="num">{{ t(r.carne_kg) }}</td>
             <td class="num">{{ n(r.peso_morto_medio_kg, 1) }}</td>
             <td class="num"><strong>{{ n(r.indice, 2) }}</strong></td>
             <td class="num">{{ n(r.premi_perc, 2) }}</td>
@@ -74,7 +77,7 @@
             </td>{% endif %}
         </tr>
         {% if r.avvisi %}
-        <tr class="{{ r.tipo }}"><td colspan="{{ 24 if modifica else 23 }}" class="small text-warning-emphasis bg-warning-subtle">
+        <tr class="{{ r.tipo }}"><td colspan="{{ 27 if modifica else 26 }}" class="small text-warning-emphasis bg-warning-subtle">
             <i class="bi bi-exclamation-triangle me-1"></i>{{ r.avvisi | join(' · ') }}</td></tr>
         {% endif %}
     {% endfor %}
@@ -83,7 +86,8 @@
 </div>
 
 <div class="small text-muted mb-4">
-    Controlli: la giacenza finale di un ciclo deve essere l'iniziale del successivo, e il mangime consumato deve essere
+    Peso vivo medio dalle bolle dei carichi; resa macello = peso morto / peso vivo dei grassi riscontrati; «fuori cucina» = mangime delle
+    bolle messo in un silos non collegato alla cucina (conta nella Soccida, non nei silos della cucina). Controlli: la giacenza finale di un ciclo deve essere l'iniziale del successivo, e il mangime consumato deve essere
     bolle + giacenza iniziale − giacenza finale; le celle che non tornano sono in giallo. Mortalità sui capi di Veronesi
     (entrati meno quelli di Fattoria Ca' Bianca). Netto = il più alto tra resa − siero e minimo. Per i cicli del gestionale
     i numeri vengono dalla Soccida: finché il conto non è salvato (Soccida › «Salva il conto») si ricalcolano e per un
@@ -105,6 +109,7 @@
                     {% for campo, etichetta in [('posti', 'Posti'), ('capi_entrati', 'Suini ricevuti'), ('capi_cabianca', "di cui Ca' Bianca"), ('capi_usciti', 'Consegnati'), ('morti', 'Morti'), ('giorni_pagati', 'Giorni pagati'),
                                                  ('giacenza_iniziale_kg', 'Giacenza iniziale (kg)'), ('mangime_bolle_kg', 'Bolle mangime (kg)'), ('giacenza_finale_kg', 'Giacenza finale (kg)'), ('mangime_consumato_kg', 'Mangime consumato (kg)'),
                                                  ('carne_kg', 'Carne (kg)'), ('indice', 'Indice'), ('premi_perc_prontuario', 'Premi da prontuario %'), ('premio_extra_perc', 'Premio extra % (Esselunga)'),
+                                                 ('peso_vivo_medio_kg', 'Peso vivo medio (kg)'), ('resa_macello_perc', 'Resa macello %'), ('fuori_cucina_kg', 'Mangime fuori cucina (kg)'),
                                                  ('siero_eur', 'Siero €'), ('resa_eur', 'Resa €'), ('minimo_eur', 'Minimo €'), ('anticipi_eur', 'Anticipi €'), ('saldo_eur', 'Bonifico a saldo €')] %}
                     <div class="col-6 col-md-3"><label class="form-label small mb-0">{{ etichetta }}</label>
                         <input type="text" inputmode="decimal" class="form-control form-control-sm" name="{{ 'premi_perc' if campo == 'premi_perc_prontuario' else campo }}"

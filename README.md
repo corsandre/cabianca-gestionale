@@ -226,6 +226,9 @@ struttura fisica vanno aggiornate in entrambi i file.
   il repository è pubblico: va copiato a mano sul server) e modificabili dall'admin («controllato»). I cicli del gestionale usano la
   **fotografia del conto** (`SoccidaFotografia`, Soccida › «Salva il conto», con la liquidazione di Veronesi) se
   c'è, altrimenti il conto della Soccida ricalcolato.
+- **Mangime fuori cucina (3.6.2)**: in una consegna di mangime «di cui fuori cucina» è la parte del camion messa in un
+  silos non collegato alla cucina: la Soccida conta la bolla intera, la giacenza dei silos della cucina
+  (`ConsegnaMangime.in_cucina_qli`) solo il resto.
 - Panoramica: conteggio live per capannone/box (ultimo censimento + delta di mortalità e spostamenti), giorni di
   vita e peso stimato per box proiettati a oggi, contatori uscite macello per categoria, giacenze mangime e siero.
 

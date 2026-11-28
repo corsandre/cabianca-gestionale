@@ -329,7 +329,7 @@ def cicli():
 CAMPI_STORICO_INTERI = ("posti", "capi_entrati", "capi_cabianca", "capi_usciti", "morti", "giorni_pagati")
 CAMPI_STORICO_NUMERI = ("giacenza_iniziale_kg", "mangime_bolle_kg", "giacenza_finale_kg", "mangime_consumato_kg",
                         "carne_kg", "indice", "premi_perc", "premio_extra_perc", "siero_eur", "resa_eur", "minimo_eur",
-                        "anticipi_eur", "saldo_eur")
+                        "anticipi_eur", "saldo_eur", "peso_vivo_medio_kg", "resa_macello_perc", "fuori_cucina_kg")
 
 
 @bp.route("/cicli/storico/<int:sid>", methods=["POST"])

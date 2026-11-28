@@ -395,6 +395,11 @@ def _init_db_nucleo(app):
         ("cicli_v2", "in_avvio", "BOOLEAN DEFAULT 0"),
         ("impianto_letture_linee", "ciclo_id", "INTEGER REFERENCES cicli_v2(id)"),
         ("calibrazioni_giacenza", "ciclo_id", "INTEGER REFERENCES cicli_v2(id)"),
+        # 3.6.2: mangime fuori dai silos della cucina; peso vivo e resa dei cicli storici
+        ("consegne_mangime", "fuori_cucina_qli", "REAL"),
+        ("cicli_storico", "peso_vivo_medio_kg", "REAL"),
+        ("cicli_storico", "resa_macello_perc", "REAL"),
+        ("cicli_storico", "fuori_cucina_kg", "REAL"),
     ]
     for table, col, col_type in _migrate_columns:
         try:

@@ -274,7 +274,7 @@ def giacenza_mangime_a_data(data_limite=None, conto=None):
             continue
         if limite_dt is not None and istante >= limite_dt:
             continue
-        tot_consegne += c.quantita_qli
+        tot_consegne += c.in_cucina_qli      # la parte messa fuori dai silos della cucina non c'è (3.6.2)
 
     al = datetime.combine(data_limite - timedelta(days=1), dt_time(23, 59, 59)) if data_limite is not None else None
     usato = _somma_consumo("mangime_qli", dal=dal, al=al, conto=conto)
