@@ -401,7 +401,7 @@
             <tbody>{% for m in s.siero_mensile %}<tr><td>{{ m.mese }}</td><td class="num">{{ m.carichi }}</td><td class="num">{{ m.t }}</td><td class="num">{{ m.fattura }}</td><td>{{ m.esito }}</td></tr>{% endfor %}</tbody>
         </table></div>
         <div class="nota">Bolle contro cucina, siero: {{ '{:,.0f}'.format(s.cucina.bolle_q).replace(',', '.') }} q consegnati, {{ '{:,.0f}'.format(s.cucina.cucina_q).replace(',', '.') }} q pesati in cucina.
-            Mangime: {{ '{:,.0f}'.format(s.cucina.mangime_bolle_q).replace(',', '.') }} q in bolla, {{ '{:,.0f}'.format(s.cucina.mangime_cucina_q).replace(',', '.') }} q pesati in cucina, {{ '{:,.0f}'.format(s.cucina.mangime_silos_q).replace(',', '.') }} q nei silos.</div>
+            Mangime: {{ '{:,.0f}'.format(s.cucina.mangime_bolle_q).replace(',', '.') }} q in bolla{% if s.cucina.mangime_fuori_q %} (di cui {{ '{:,.0f}'.format(s.cucina.mangime_fuori_q).replace(',', '.') }} q fuori cucina, in un silos non collegato: in cucina non passano){% endif %}, {{ '{:,.0f}'.format(s.cucina.mangime_cucina_q).replace(',', '.') }} q pesati in cucina, {{ '{:,.0f}'.format(s.cucina.mangime_silos_q).replace(',', '.') }} q nei silos.</div>
     </div>
 </section>
 {% endif %}

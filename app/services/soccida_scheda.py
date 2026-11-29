@@ -199,13 +199,20 @@ def _quanto_reale(st):
             "carne_stimata": max(0, 100 - carne_r - carne_p)}
 
 
-def _righe_conto(st, sit, sce, par, contratto):
+def _fuori_cucina_kg(ciclo):
+    """Mangime delle bolle messo fuori dai silos della cucina (3.6.2): nel conto c'è, in cucina non passa."""
+    from app import db
+    from app.models import ConsegnaMangime
+    return (db.session.query(db.func.sum(ConsegnaMangime.fuori_cucina_qli)).filter_by(ciclo_id=ciclo.id).scalar() or 0) * 100
+
+
+def _righe_conto(st, sit, sce, par, contratto, fuori_kg=0):
     c = st.conto
     fatturato = c.siero_eur - st.siero_da_fatturare_eur - st.siero_futuro_eur
     in_stalla = sit.capi_presenti > 0
     righe = [
         ("Mangime consumato finora", f"{n0(st.mangime_finora_kg)} kg",
-         f"Bolle {n0(sit.mangime_bolle_kg)} + giacenza iniziale {n0(sit.giacenza_iniziale_kg)} − silos {n0(sit.giacenza_oggi_kg)}",
+         f"Bolle {n0(sit.mangime_bolle_kg)}" + (f" (di cui {n0(fuori_kg)} fuori cucina)" if fuori_kg else "") + f" + giacenza iniziale {n0(sit.giacenza_iniziale_kg)} − silos {n0(sit.giacenza_oggi_kg)}",
          "Reale, giacenze stimate" if in_stalla else "Reale"),
     ]
     if in_stalla:
@@ -463,11 +470,11 @@ def scheda(ciclo, par, args, url, oggi=None):
         # elenchi
         "dati": _dati_da_aggiornare(ciclo, par, sit, sce, st, dettagli, contratto, url),
         "da_fare": _da_fare(ciclo, par, sit, dettagli),
-        "righe": _righe_conto(st, sit, sce, par, contratto),
+        "righe": _righe_conto(st, sit, sce, par, contratto, _fuori_cucina_kg(ciclo)),
         "animali": _animali(ciclo, par, contratto),
         "siero_mensile": _siero_mensile(ciclo, dettagli),
         "cucina": {"bolle_q": sum(x.quantita_qli for x in ConsegnaSiero.query.filter_by(ciclo_id=ciclo.id).all()),
                    "cucina_q": D.consumo_cucina(ciclo, "siero_qli"),
-                   "mangime_bolle_q": sit.mangime_bolle_kg / 100, "mangime_cucina_q": D.consumo_cucina(ciclo, "mangime_qli"),
+                   "mangime_bolle_q": sit.mangime_bolle_kg / 100, "mangime_fuori_q": _fuori_cucina_kg(ciclo) / 100, "mangime_cucina_q": D.consumo_cucina(ciclo, "mangime_qli"),
                    "mangime_silos_q": sit.giacenza_oggi_kg / 100},
     }
