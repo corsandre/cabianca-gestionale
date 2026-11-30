@@ -23,7 +23,6 @@
 <div class="row g-2 mb-4">
     {% for cap in CAPANNONI %}
     {% set boxes = BOX_PER_CAP[cap] %}
-    {% set tot_cap = boxes | map(attribute=0) | list %}
     <div class="col-12 col-md-6">
         <div class="cb-card p-3">
             <h6 class="mb-2"><span class="badge me-1" style="background:#c2185b">CAP {{ cap }}</span></h6>
@@ -46,7 +45,7 @@
                 {% endfor %}
             </div>
             <div class="mt-2 fw-bold">
-                Totale: <span style="color:#c2185b">{{ boxes | map(attribute=0) | list | length }}</span>
+                Totale:
                 {% set tot = namespace(v=0) %}
                 {% for b in boxes %}{% set tot.v = tot.v + live.get(b, 0) %}{% endfor %}
                 <span class="ms-1" style="color:#c2185b">{{ tot.v }}</span> suini
@@ -267,7 +266,9 @@ document.querySelectorAll('.cb-riga-censimento').forEach(function (tr) {
 
             let html = '';
             CB_CAPANNONI.forEach(function (cap) {
-                html += `<h6 class="text-uppercase small mb-2 mt-3">CAP ${cap}</h6><div class="row g-2 mb-2">`;
+                const totCap = CB_BOX_PER_CAP[cap].reduce((t, b) => t + ((dati.conteggi[b] || {}).quantita || 0), 0);
+                html += `<h6 class="small mb-2 mt-3 d-flex align-items-center gap-2"><span class="badge" style="background:#c2185b">CAP ${cap}</span>
+                    <span class="fw-bold">Totale: <span style="color:#c2185b">${totCap}</span> suini</span></h6><div class="row g-2 mb-2">`;
                 CB_BOX_PER_CAP[cap].forEach(function (b) {
                     const info = dati.conteggi[b] || { quantita: 0, giorni_vita: null, peso_stimato_kg: null };
                     html += `<div class="col-6 col-sm-4 col-md-3 col-lg-2">
