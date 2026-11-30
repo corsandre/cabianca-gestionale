@@ -1,21 +1,45 @@
-{# Campi aggiunti dalla 3.0 alle uscite verso il macello, usati sia in «Registra» sia in «Modifica» spostamento:
-   - i box svuotati dal camion (un camion = una riga di spostamento, più box);
+{# Campi delle uscite verso il macello, usati sia in «Registra» sia in «Modifica» spostamento:
+   - i box del camion (un camion = una riga di spostamento, più box anche di capannoni diversi). Dalla 3.6.6 è
+     l'unico posto dove si scelgono i box di un'uscita: griglia dei box con il conteggio live (/spostamenti/conteggio),
+     ogni box entra con tutti i suoi capi e l'ultimo prende solo quelli che mancano ai capi del camion (JS in
+     spostamenti.html, cbCamion);
    - il riscontro del macello, che arriva giorni dopo e alimenta la scheda Soccida.
    s = lo spostamento in modifica, oppure none per uno nuovo. Lettura lato server: _campi_uscita() in routes/allevamento.py. #}
-{% macro campi_uscita(s, boxes, righe=8) %}
-<details class="mb-3 border rounded p-2" {{ 'open' if s and s.box_svuotati }}>
-    <summary class="fw-bold" style="cursor:pointer">Box svuotati dal camion <small class="text-muted fw-normal">(facoltativo, per un camion da più box)</small></summary>
-    <div class="form-text mb-2">Un camion è una riga sola. Indica i box da cui sono usciti i capi: per un box svuotato del tutto puoi lasciare vuoti i capi, li prendo dal conteggio. Con i box indicati il numero di capi è la loro somma.</div>
-    {% set gia = s.box_svuotati if s else [] %}
-    {% for i in range(righe) %}{% set r = gia[i] if i < gia|length else none %}
-    <div class="row g-1 mb-1">
-        <div class="col-4"><select name="usc_box" class="form-select form-select-sm" aria-label="Box {{ i + 1 }}">
-            <option value="">– box –</option>{% for b in boxes %}<option value="{{ b }}" {{ 'selected' if r and r.box_numero == b }}>Box {{ b }}</option>{% endfor %}</select></div>
-        <div class="col-4"><input type="number" name="usc_capi" class="form-control form-control-sm" min="1" placeholder="capi" value="{{ r.capi if r else '' }}" aria-label="Capi dal box {{ i + 1 }}"></div>
-        <div class="col-4"><select name="usc_tutto" class="form-select form-select-sm" aria-label="Svuotato del tutto o in parte">
-            <option value="0" {{ 'selected' if r and not r.svuotato }}>in parte</option><option value="1" {{ 'selected' if r and r.svuotato }}>del tutto</option></select></div>
-    </div>{% endfor %}
-</details>
+{% macro riga_camion(box, capi, svuotato) %}
+<div class="row g-1 mb-1 align-items-center cb-camion-riga" data-box="{{ box }}">
+    <div class="col-3 small"><span class="fw-bold">Box <span class="cb-camion-num">{{ box }}</span></span> <span class="text-muted cb-camion-di"></span>
+        <input type="hidden" name="usc_box" value="{{ box }}"></div>
+    <div class="col-3"><input type="number" name="usc_capi" class="form-control form-control-sm" min="1" value="{{ capi }}" required aria-label="Capi usciti dal box"></div>
+    <div class="col-4"><select name="usc_tutto" class="form-select form-select-sm" aria-label="Svuotato del tutto o in parte">
+        <option value="0" {{ 'selected' if not svuotato }}>in parte</option><option value="1" {{ 'selected' if svuotato }}>del tutto</option></select></div>
+    <div class="col-2 text-end"><button type="button" class="btn btn-sm btn-outline-danger py-0 cb-camion-togli" title="Togli il box">&times;</button></div>
+</div>
+{% endmacro %}
+
+{% macro box_camion(s, box_per_cap) %}
+{% set gia = s.box_svuotati if s and s.box_svuotati else ([{'box_numero': s.box_origine, 'capi': s.quantita, 'svuotato': false}] if s and s.box_origine else []) %}
+<div class="mb-3 border rounded p-2 cb-camion" data-escludi="{{ s.id if s else '' }}" style="border-color:#c2185b !important">
+    <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-1">
+        <span class="fw-bold">Box del camion</span>
+        <span class="small fw-bold cb-camion-totale" aria-live="polite"></span>
+    </div>
+    <div class="form-text mb-2">Tocca i box da cui esce il camion, anche di capannoni diversi: ogni box entra con tutti i capi
+        del conteggio live, l'ultimo prende solo quelli che mancano ai capi del camion. I capi si correggono a mano.</div>
+    <div class="cb-camion-griglia mb-2">
+        {% for cap in box_per_cap|sort %}
+        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+            <span class="small text-muted" style="min-width:3.4em">CAP {{ cap }}</span>
+            {% for b in box_per_cap[cap] %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cb-camion-box" data-box="{{ b }}"
+                style="min-width:3.6em;line-height:1.15"><span class="fw-bold">{{ b }}</span><br><small class="cb-camion-live">…</small></button>{% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+    <div class="cb-camion-righe">{% for r in gia %}{{ riga_camion(r.box_numero, r.capi, r.svuotato) }}{% endfor %}</div>
+    <template class="cb-camion-modello">{{ riga_camion('', '', false) }}</template>
+</div>
+{% endmacro %}
+
+{% macro riscontro(s) %}
 <div class="mb-3 border rounded p-2" style="border-color:#c2185b !important;background:#fff8fb">
     <div class="fw-bold mb-1">Riscontro del macello <small class="text-muted fw-normal">(solo fine ciclo e scarti)</small></div>
     <div class="form-text mb-2">Si compila quando arriva, anche giorni dopo l'uscita. Finché è vuoto la scheda Soccida stima il peso morto con la resa media.</div>

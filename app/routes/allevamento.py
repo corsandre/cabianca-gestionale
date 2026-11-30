@@ -651,12 +651,13 @@ def _campi_uscita(s, ciclo, giorno, escludi_id=None):
             raise ValueError(f"Il box {box} è indicato due volte.")
         if capi.strip():
             n = int(capi)
+            if n <= 0:
+                raise ValueError(f"Indica quanti capi sono usciti dal box {box}.")
         elif tutto:
             if presenti is None:            # capi nei box prima di questa uscita
                 presenti = _live_count(ciclo, al_giorno=giorno)
                 if escludi_id:              # in modifica il conteggio contiene già questa uscita: la rimetto
-                    for r in s.box_svuotati:
-                        presenti[r.box_numero] = presenti.get(r.box_numero, 0) + r.capi
+                    _rimetti_uscita(presenti, s)
             n = presenti.get(box, 0)
             if n <= 0:
                 raise ValueError(f"Il box {box} risulta vuoto: indica quanti capi sono usciti.")
@@ -664,8 +665,9 @@ def _campi_uscita(s, ciclo, giorno, escludi_id=None):
             raise ValueError(f"Indica quanti capi sono usciti dal box {box}.")
         righe.append((box, n, tutto))
     s.box_svuotati = [SpostamentoBox(box_numero=b, capi=n, svuotato=t) for b, n, t in righe]
-    if righe and not s.box_origine:
-        s.box_origine = righe[0][0]         # il primo box resta anche qui, per le pagine che mostrano un solo box
+    if righe:                               # il primo box resta anche qui, per le pagine che mostrano un solo box
+        s.box_origine = righe[0][0]
+        s.capannone_origine = CAP_PER_BOX.get(righe[0][0])
 
     s.numero_bolla = request.form.get("numero_bolla", "").strip() or None
     giorno_risc = request.form.get("riscontro_data", "").strip()
@@ -679,6 +681,35 @@ def _campi_uscita(s, ciclo, giorno, escludi_id=None):
         _elimina_bolla(s.riscontro_path)
         s.riscontro_path = foto
     return sum(n for _, n, _ in righe) if righe else None
+
+
+def _rimetti_uscita(presenti, s):
+    """Rimette nel conteggio `presenti` i capi dell'uscita `s`, per modificarla: il conteggio li ha già tolti."""
+    for box, n in ([(r.box_numero, r.capi) for r in s.box_svuotati] or [(s.box_origine, s.quantita)]):
+        if box:
+            presenti[box] = presenti.get(box, 0) + n
+
+
+@bp.route("/spostamenti/conteggio")
+@login_required
+def spostamenti_conteggio():
+    """Capi per box alla data indicata (?data=AAAA-MM-GG), per il selettore dei box del camion.
+    Con ?escludi=<id> di un'uscita già registrata i suoi capi tornano nei box, come prima di caricarla."""
+    _check_allevamento()
+    from app.models import Spostamento
+    escludi = request.args.get("escludi", type=int)
+    s = db.session.get(Spostamento, escludi) if escludi else None
+    ciclo = s.ciclo if s else _ciclo_scelto()
+    if not ciclo:
+        return jsonify({})
+    try:
+        giorno = date.fromisoformat(request.args.get("data", ""))
+    except ValueError:
+        giorno = None
+    presenti = _live_count(ciclo, al_giorno=giorno)
+    if s and s.tipo == "uscita" and (giorno is None or s.data <= giorno):
+        _rimetti_uscita(presenti, s)
+    return jsonify({str(b): n for b, n in presenti.items()})
 
 
 def _svuota_campi_uscita(s):
@@ -811,9 +842,10 @@ def spostamenti_edit(sp_id):
         s.quantita = qty
         s.motivo = motivo
         s.note = note
-        s.box_origine = int(box_orig) if box_orig else None
+        if not (tipo == "uscita" and s.box_svuotati):   # con i box del camion l'origine è il primo box (_campi_uscita)
+            s.box_origine = int(box_orig) if box_orig else None
+            s.capannone_origine = int(cap_orig) if cap_orig else None
         s.box_destinazione = int(box_dest) if box_dest else None
-        s.capannone_origine = int(cap_orig) if cap_orig else None
         s.capannone_destinazione = int(cap_dest) if cap_dest else None
         s.categoria_uscita = categoria_uscita
         s.peso_medio_kg = peso_medio
