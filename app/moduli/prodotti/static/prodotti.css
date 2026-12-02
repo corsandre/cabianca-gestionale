@@ -96,3 +96,9 @@
 .prod-attesa-barra .progress-bar { background-color: #a8884a; }
 .prod-anteprima-etichetta img { max-width: 100%; max-height: 360px; background: #fff; border-radius: 1.2mm;
     box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+
+/* Finestre con un <form> tra .modal-content e .modal-body (prodotto, materia prima): con modal-dialog-scrollable
+   Bootstrap fa scorrere solo un .modal-body figlio diretto. Il form diventa una colonna che si restringe, così
+   il corpo scorre e Annulla/Salva restano sempre visibili in fondo (anche con lo zoom al 100%). */
+.modal-dialog-scrollable .modal-content > form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.modal-dialog-scrollable .modal-content > form > .modal-body { overflow-y: auto; }

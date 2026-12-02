@@ -81,6 +81,21 @@
                 <h6 class="text-cb-prod mb-0"><i class="bi bi-printer"></i> Etichette</h6>
                 <span class="small text-muted">Stile: {{ stile_etichette }}</span>
             </div>
+            {% if differenze_etichetta %}
+            <div class="alert alert-warning py-2">
+                <div><i class="bi bi-exclamation-triangle"></i> <b>Il prodotto è stato modificato dopo la creazione del lotto.</b>
+                    Le etichette usano ancora i dati salvati nel lotto:</div>
+                <ul class="small mb-2">
+                {% for d in differenze_etichetta %}
+                    <li>{{ d.voce }}: <s>{{ d.lotto or '(vuoto)' }}</s> → <b>{{ d.prodotto or '(vuoto)' }}</b></li>
+                {% endfor %}
+                </ul>
+                {% if scrive %}
+                <button class="btn btn-sm btn-cb" onclick="aggiornaEtichetta(this)"><i class="bi bi-arrow-repeat"></i> Usa i dati del prodotto di oggi</button>
+                <span class="small text-muted ms-2">I dati di prima restano nello storico; i PDF già stampati non cambiano.</span>
+                {% endif %}
+            </div>
+            {% endif %}
             <div class="row g-3">
                 <div class="col-lg-4">
                     <label class="form-label form-label-sm mb-1">Confezione da etichettare</label>
@@ -145,7 +160,7 @@
                 {% set prima = json.loads(s.prima) %}
                 <li><b>{{ s.quando | data_it }} {{ s.quando[11:16] }}</b>{% if s.chi %} · {{ s.chi }}{% endif %} ·
                     {{ {'lotti_ingredienti': 'ingrediente', 'lotti_confezioni': 'confezione'}.get(s.tabella, 'lotto') }} {{ s.azione }}:
-                    <span class="text-muted">{% if s.tabella == 'lotti_confezioni' %}{{ prima.pezzi }} × {{ prima.nome }}{% elif s.tabella == 'lotti_ingredienti' %}{{ prima.nome }}{% if prima.lotto_fornitore %} (lotto {{ prima.lotto_fornitore }}){% endif %}{% if prima.quantita %}, {{ prima.quantita }} {{ prima.unita }}{% endif %}{% else %}codice {{ prima.codice }}, pezzi {{ prima.pezzi_prodotti }}, scadenza {{ prima.data_scadenza | data_it }}, stato {{ prima.stato }}{% endif %}</span></li>
+                    <span class="text-muted">{% if s.tabella == 'lotti_confezioni' %}{{ prima.pezzi }} × {{ prima.nome }}{% elif s.tabella == 'lotti_ingredienti' %}{{ prima.nome }}{% if prima.lotto_fornitore %} (lotto {{ prima.lotto_fornitore }}){% endif %}{% if prima.quantita %}, {{ prima.quantita }} {{ prima.unita }}{% endif %}{% else %}codice {{ prima.codice }}, pezzi {{ prima.pezzi_prodotti }}, scadenza {{ prima.data_scadenza | data_it }}, stato {{ prima.stato }}{% if prima.dati_etichetta %}, nome in etichetta «{{ (json.loads(prima.dati_etichetta) or {}).get('nome', '') }}»{% endif %}{% endif %}</span></li>
             {% endfor %}
             </ul>
         </div>
@@ -213,7 +228,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // salumi: etichetta piegata sul cordino; etichette piccole: fronte e retro (più spazio per il testo)
     const salumi = {{ ((l.prodotto.categoria or '') == 'Salumi') | tojson }};
     const proponi = function () {
-        modalita.value = salumi ? 'piegata' : (formato.selectedOptions[0].dataset.layout === 'compatto' ? 'fronte_retro' : 'unica');
+        modalita.value = salumi ? 'piegata' : (['compatto', 'striscia'].indexOf(formato.selectedOptions[0].dataset.layout) >= 0 ? 'fronte_retro' : 'unica');
     };
     // confezione scelta: nella tendina restano solo i fogli adatti al suo contenitore, con quello proposto
     const confezione = document.getElementById('etConfezione');
@@ -235,6 +250,12 @@ document.addEventListener('DOMContentLoaded', function () {
     anteprimaEtichette();
 });
 
+async function aggiornaEtichetta(bottone) {
+    try {
+        await prodInCorso(bottone, prodPost("{{ url_for('prodotti.aggiorna_etichetta_lotto', id=l.id) }}", {}));
+        location.reload();
+    } catch (e) { prodAvviso(e.message, 'danger'); }
+}
 async function cambiaStato(stato) {
     let motivo = '';
     if (stato === 'ritirato' || stato === 'annullato') {

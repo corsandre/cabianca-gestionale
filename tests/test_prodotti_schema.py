@@ -49,10 +49,10 @@ class TestSchemaProdotti(unittest.TestCase):
 
     def test_dati_iniziali(self):
         # migrazione 3: formati con margini (i 4 "al vivo" spenti); migrazione 4: il foglio Salumi (L7164) spento,
-        # i salumi vanno sul Grande (anche piegati sul cordino): 3 fogli da comprare
-        self.assertEqual(self.c.execute("SELECT count(*) FROM formati_etichetta").fetchone()[0], 8)
+        # i salumi vanno sul Grande (anche piegati sul cordino); migrazione 7: striscia 99,1×21,2 del vasetto da 150 g
+        self.assertEqual(self.c.execute("SELECT count(*) FROM formati_etichetta").fetchone()[0], 9)
         attivi = [r[0] for r in self.c.execute("SELECT codice_foglio FROM formati_etichetta WHERE attivo ORDER BY id")]
-        self.assertEqual(attivi, ["Avery L7165", "Avery L7163", "Avery L7160"])
+        self.assertEqual(attivi, ["Avery L7165", "Avery L7163", "Avery L7160", "A4 26 etichette 99,1×21,2"])
         self.assertIn("salumi", self.c.execute("SELECT uso FROM formati_etichetta WHERE codice_foglio='Avery L7165' AND attivo").fetchone()[0])
         self.assertIn("Fattoria Ca' Bianca", self.c.execute("SELECT prodotto_da FROM prodotti").fetchone()[0])
         imp = dict(self.c.execute("SELECT chiave, valore FROM impostazioni"))
@@ -95,7 +95,7 @@ class TestSchemaProdotti(unittest.TestCase):
         # contenitori di partenza con il loro foglio proposto tra quelli adatti
         cont = dict(c.execute("SELECT c.nome, f.codice_foglio FROM contenitori c JOIN formati_etichetta f "
                               "ON f.id = c.formato_predefinito_id"))
-        self.assertEqual(cont["Vasetto 150 g"], "Avery L7163")
+        self.assertEqual(cont["Vasetto 150 g"], "A4 26 etichette 99,1×21,2")      # migrazione 7
         self.assertEqual(cont["Vasetto 300 g"], "Avery L7165")
         self.assertEqual(c.execute("SELECT count(*) FROM contenitori c WHERE NOT EXISTS (SELECT 1 FROM contenitori_formati x "
                                    "WHERE x.contenitore_id = c.id AND x.formato_id = c.formato_predefinito_id)").fetchone()[0], 0)

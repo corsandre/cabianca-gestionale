@@ -331,5 +331,57 @@ class TestFlussoCompleto(ProdottiAppBase):
             self.assertEqual(Ricetta.query.filter_by(prodotto_id=p["id"]).count(), 0)
 
 
+class TestVasettoEFissaEtichetta(ProdottiAppBase):
+    """prodotti 2.1.0: foglio a striscia del vasetto da 150 g; refuso corretto nel prodotto dopo il lotto."""
+
+    def post(self, url, dati, uid=None, atteso=200):
+        r = self.client(uid).post(url, json=dati)
+        self.assertEqual(r.status_code, atteso, f"{url}: {r.get_data(as_text=True)[:300]}")
+        return r.get_json()
+
+    def test_striscia_e_aggiorna_etichetta(self):
+        from app import db
+        from app.moduli.prodotti.models import Contenitore, Lotto, Storico
+        with self.app.app_context():
+            vasetto = Contenitore.query.filter_by(nome="Vasetto 150 g").one()
+            vasetto_id = vasetto.id
+            # migrazione 7: il vasetto da 150 g ha solo la striscia 99,1×21,2 (il Medio è troppo alto)
+            self.assertEqual([(f.nome, f.layout, f.larghezza_mm, f.altezza_mm, f.per_foglio) for f in vasetto.formati],
+                             [("Striscia", "striscia", 99.1, 21.2, 26)])
+            self.assertEqual(vasetto.formato_predefinito_id, vasetto.formati[0].id)
+        from app.moduli.prodotti.services import etichette as motore
+        from app.moduli.prodotti.routes.etichette import formato_dict
+        with self.app.app_context():
+            fd = formato_dict(Contenitore.query.get(vasetto_id).formati[0])
+        self.assertEqual(motore.controlla_formato(fd), [])
+        pos = motore.posizioni(fd)
+        self.assertEqual((pos[0], pos[1], pos[-1]), ((4.65, 10.7), (106.25, 10.7), (106.25, 265.1)))
+
+        op = self.operatore_id
+        p = self.post("/prodotti/catalogo/salva", {"nome": "Salami", "durata_giorni": "60"}, op)["prodotto"]
+        lotto = self.post("/prodotti/lotti/salva", {"prodotto_id": p["id"], "data": "2026-12-02", "codice": "L021226-SAL",
+                                                    "confezioni": [{"contenitore_id": vasetto_id, "pezzi": 13}],
+                                                    "righe": []}, op)
+        # anteprima sul vasetto: foglio a striscia proposto, fronte e retro, 26 etichette = 1 foglio
+        prova = self.post(f"/prodotti/lotti/{lotto['id']}/etichette/prova", {}, op)
+        self.assertEqual((prova["modalita"], prova["n_etichette"], prova["fogli"]), ("fronte_retro", 26, 1))
+        self.assertEqual([i["parte"] for i in prova["immagini"]], ["fronte", "retro"])
+
+        # refuso corretto nel catalogo: il lotto lo segnala e, a richiesta, si aggiorna (con storico)
+        self.post("/prodotti/catalogo/salva", dict(p, nome="Salame", sigla=p["sigla"]), op)
+        pagina = self.client(op).get(f"/prodotti/lotti/{lotto['id']}").get_data(as_text=True)
+        self.assertIn("modificato dopo la creazione del lotto", pagina)
+        self.assertIn("<s>Salami</s>", pagina)
+        self.post(f"/prodotti/lotti/{lotto['id']}/aggiorna-etichetta", {}, self.consulente_id, atteso=403)
+        self.assertEqual(self.post(f"/prodotti/lotti/{lotto['id']}/aggiorna-etichetta", {}, op)["cambiate"], 1)
+        self.assertEqual(self.post(f"/prodotti/lotti/{lotto['id']}/aggiorna-etichetta", {}, op)["cambiate"], 0)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(Lotto, lotto["id"]).etichetta_dati["nome"], "Salame")
+            self.assertTrue(any("Salami" in s.prima for s in Storico.query.filter_by(tabella="lotti", riga_id=lotto["id"])))
+        pagina = self.client(op).get(f"/prodotti/lotti/{lotto['id']}").get_data(as_text=True)
+        self.assertNotIn("modificato dopo la creazione del lotto", pagina)
+        self.assertIn("nome in etichetta «Salami»", pagina)                  # nello storico: com'era prima
+
+
 if __name__ == "__main__":
     unittest.main()

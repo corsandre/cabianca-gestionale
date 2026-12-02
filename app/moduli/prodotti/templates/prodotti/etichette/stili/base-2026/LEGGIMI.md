@@ -9,7 +9,7 @@ bordeaux, testi in Fira Sans e un riquadro verde con lotto e scadenza.
 | File | Cosa fa |
 |---|---|
 | `foglio.html` | il documento intero: pagina A4 (o una sola etichetta per l'anteprima e per la misura del testo), font, posizione di ogni etichetta |
-| `etichetta.html` | il contenuto di UNA etichetta; due impaginazioni (`orizzontale` per 105×74 e 105×42, `compatto` per 70×37 e 70×42) e tre parti (`unica`, `fronte`, `retro`) |
+| `etichetta.html` | il contenuto di UNA etichetta; tre impaginazioni (`orizzontale` per 105×74 e 105×42, `compatto` per 70×37 e 70×42, `striscia` per le etichette basse e lunghe come la 99,1×21,2 del vasetto da 150 g: fronte con logo, nome e peso in riga; retro con i testi a sinistra e lotto/scadenza a destra) e tre parti (`unica`, `fronte`, `retro`) |
 | `stile.css` | misure e colori; è un modello Jinja: le misure dei caratteri dipendono da `scala` (scelta dal motore perché il testo ci stia) e dall'altezza dell'etichetta |
 
 ## Dati disponibili nei modelli

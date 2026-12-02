@@ -90,7 +90,7 @@ MIGRAZIONI = [
         " margine_sup_mm REAL NOT NULL DEFAULT 0, margine_sx_mm REAL NOT NULL DEFAULT 0,"
         " passo_orizz_mm REAL, passo_vert_mm REAL,"          # distanza fra gli inizi di due etichette (vuoto = misura)
         " offset_x_mm REAL NOT NULL DEFAULT 0, offset_y_mm REAL NOT NULL DEFAULT 0,"   # calibrazione stampante
-        " layout TEXT NOT NULL DEFAULT 'orizzontale',"       # orizzontale | compatto
+        " layout TEXT NOT NULL DEFAULT 'orizzontale',"       # orizzontale | compatto | striscia
         " attivo INTEGER NOT NULL DEFAULT 1)",
         # fogli A4 210×297 senza margini laterali; misure dei codici di riferimento (da verificare all'acquisto)
         "INSERT INTO formati_etichetta (nome, uso, codice_foglio, larghezza_mm, altezza_mm, colonne, righe,"
@@ -333,4 +333,23 @@ MIGRAZIONI = [
     ]
     + _storico("lotti_confezioni", ["lotto_id", "contenitore_id", "nome", "peso_netto", "peso_sgocciolato", "unita",
                                     "pezzi", "ordine", "modificato_da"])),
+
+    (7, "foglio a striscia 99,1×21,2 per il vasetto da 150 g", [
+        # Andrea, 02/12/2026: sul vasetto da 150 g (diametro 7,5 cm, giro 235,6 mm) la fascia per l'etichetta è
+        # alta 26 mm: il Medio (38,1 mm) non ci sta. Foglio A4 da 26 etichette 99,1×21,2 (2 colonne × 13 righe),
+        # fronte e retro: due etichette da 99 mm lasciano ~18 mm liberi per lato. Margini dello schema standard
+        # (13 × 21,2 = 275,6 mm centrati in altezza; passo 101,6 come i fogli L716x): da ricontrollare sul foglio
+        # comprato con il foglio di calibrazione.
+        "INSERT INTO formati_etichetta (nome, uso, codice_foglio, larghezza_mm, altezza_mm, colonne, righe,"
+        " margine_sup_mm, margine_sx_mm, passo_orizz_mm, passo_vert_mm, layout) VALUES"
+        " ('Striscia', 'vasetti 150 g (fronte e retro)', 'A4 26 etichette 99,1×21,2', 99.1, 21.2, 2, 13,"
+        " 10.7, 4.65, 101.6, 21.2, 'striscia')",
+        # il vasetto da 150 g usa solo la striscia (il Medio è troppo alto per la fascia del vasetto)
+        "DELETE FROM contenitori_formati WHERE contenitore_id IN (SELECT id FROM contenitori WHERE nome = 'Vasetto 150 g')",
+        "INSERT INTO contenitori_formati (contenitore_id, formato_id) "
+        "SELECT c.id, f.id FROM contenitori c, formati_etichetta f "
+        "WHERE c.nome = 'Vasetto 150 g' AND f.layout = 'striscia' AND f.nome = 'Striscia'",
+        "UPDATE contenitori SET formato_predefinito_id = "
+        "(SELECT id FROM formati_etichetta WHERE layout = 'striscia' AND nome = 'Striscia') WHERE nome = 'Vasetto 150 g'",
+    ]),
 ]

@@ -76,3 +76,25 @@
 .fronte .peso { font-size: {{ fisso(H * 0.3) }}; margin-top: 1mm; }
 .fronte .peso-voce { font-size: {{ fisso(6) }}; }
 .fronte .piede-fronte { text-align: center; margin-top: 1.2mm; font-size: {{ fisso(5.8) }}; }
+
+/* ---- striscia: etichette basse e lunghe (99,1×21,2 sul vasetto da 150 g, fronte e retro) ----
+   Contorno del vasetto: due etichette da 99 mm lasciano ~18 mm liberi per lato; l'altezza di 21 mm sta
+   nella fascia di 26 mm fra spalla e fondo. Tutto in riga: in 18 mm utili una colonna non ci sta. */
+.striscia { padding: 1.7mm 2.4mm 1mm 2.4mm; align-items: center; gap: 2.2mm; }
+.striscia > .logo { height: {{ '%.1f' | format(H - 5) }}mm; flex: none; }
+.striscia .s-centro { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.striscia .s-centro .nome { font-size: {{ fisso(H * 0.62 * n) }}; }
+.striscia .s-centro .sottotitolo { font-size: {{ fisso(5.6) }}; margin-top: 0.4mm; }
+.striscia .s-centro .piede { text-align: left; margin-top: 0.4mm; font-size: {{ fisso(5.4) }}; }
+.striscia .s-peso { flex: none; text-align: center; padding-left: 2mm; border-left: 0.3mm solid var(--oro); }
+.striscia .s-peso .peso-voce { font-size: {{ fisso(5.4) }}; }
+.striscia .s-peso .peso { font-size: {{ fisso(H * 0.55) }}; }
+.striscia.parte-retro, .striscia.parte-unica { align-items: stretch; line-height: 1.15; }
+.striscia .s-testi { width: {{ '%.2f' | format(W - 4.8 - 2.2 - 24) }}mm; flex: none; display: flex; flex-direction: column; }
+.striscia .s-testi .testi p { margin-bottom: {{ pt(0.6) }}; }
+.striscia .s-lotto { width: 24mm; flex: none; display: flex; flex-direction: column; justify-content: center; }
+.striscia .riquadro { padding: 0.7mm 1.2mm; font-size: {{ pt(6) }}; }
+.striscia .r-riga { display: block; }
+.striscia .r-voce { display: block; line-height: 1.1; }
+.striscia .r-valore { display: block; font-size: {{ pt(7.4) }}; margin-bottom: 0.4mm; }
+.striscia .testata-retro { margin-bottom: 0.4mm; }

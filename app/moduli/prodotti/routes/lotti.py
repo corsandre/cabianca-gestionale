@@ -45,6 +45,20 @@ def dati_etichetta(p):
             "lavorato_da": p.lavorato_da, "dichiarazioni_extra": p.dichiarazioni_extra}
 
 
+VOCI_ETICHETTA = {"nome": "Nome", "sottotitolo": "Sottotitolo", "dicitura_scadenza": "Dicitura di scadenza",
+                  "conservazione": "Conservazione", "modalita_uso": "Modalità d'uso", "tracce": "Tracce",
+                  "prodotto_da": "Prodotto da", "lavorato_da": "Lavorato da",
+                  "dichiarazioni_extra": "Diciture aggiuntive"}
+
+
+def differenze_etichetta(l):
+    """Voci in cui la copia salvata nel lotto è diversa dal prodotto di oggi (es. un refuso corretto nel
+    catalogo dopo aver creato il lotto): [{voce, lotto, prodotto}]. Vuoto se sono uguali."""
+    salvati, attuali = l.etichetta_dati, dati_etichetta(l.prodotto)
+    return [{"voce": VOCI_ETICHETTA[k], "lotto": salvati.get(k) or "", "prodotto": attuali.get(k) or ""}
+            for k in VOCI_ETICHETTA if (salvati.get(k) or "").strip() != (attuali.get(k) or "").strip()]
+
+
 def contenitori_per(ricetta):
     """Contenitori proponibili per un lotto: i compatibili della ricetta, con i suoi pesi; se la ricetta non
     ne ha (o non c'è), tutti quelli attivi con il peso standard."""
@@ -260,7 +274,8 @@ def lotto(id):
                            confezioni_etichette=confezioni_etichette(l),
                            ingredienti_html=ing.testo_html(l.ingredienti_testo or ""),
                            allergeni_testo=descrivi(l.allergeni_lista), stati=Lotto.STATI,
-                           lotto_json=lotto_json(l), **dati_finestra_lotto())
+                           lotto_json=lotto_json(l), differenze_etichetta=differenze_etichetta(l),
+                           **dati_finestra_lotto())
 
 
 def lotto_json(l):
@@ -373,6 +388,23 @@ def salva_lotto():
     if mancanti:
         avviso = "Manca il lotto del fornitore per: " + ", ".join(mancanti) + ". Si può aggiungere dopo."
     return jsonify(ok=True, id=l.id, codice=l.codice, url=url_for("prodotti.lotto", id=l.id), avviso=avviso)
+
+
+@bp.route("/lotti/<int:id>/aggiorna-etichetta", methods=["POST"])
+@write_required
+def aggiorna_etichetta_lotto(id):
+    """Ricopia nel lotto i dati di etichetta del prodotto di oggi (nome, diciture…). Il valore di prima resta
+    nello storico (trigger su lotti) e le stampe già archiviate non cambiano: le nuove usano i dati nuovi."""
+    l = db.session.get(Lotto, id)
+    if not l:
+        return errore("Lotto non trovato.", 404)
+    n = len(differenze_etichetta(l))
+    if not n:
+        return jsonify(ok=True, cambiate=0)
+    l.dati_etichetta = json.dumps(dati_etichetta(l.prodotto), ensure_ascii=False)
+    l.modificato_da, l.modificato_il = utente(), adesso()
+    db.session.commit()
+    return jsonify(ok=True, cambiate=n)
 
 
 @bp.route("/lotti/<int:id>/stato", methods=["POST"])

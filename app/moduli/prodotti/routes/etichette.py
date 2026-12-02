@@ -31,6 +31,12 @@ MODALITA = {"unica": "Un'etichetta per confezione", "fronte_retro": "Fronte e re
             "piegata": "Piegata sul cordino (salumi: fronte e retro sulla stessa etichetta)"}
 
 
+# Impaginazioni dei formati: orizzontale (etichette larghe), compatto (piccole, in colonna), striscia (basse e
+# lunghe, tutto in riga: 99,1×21,2 sul vasetto da 150 g). Le ultime due propongono fronte e retro.
+LAYOUT = ("orizzontale", "compatto", "striscia")
+LAYOUT_FRONTE_RETRO = ("compatto", "striscia")
+
+
 # ---------------------------------------------------------------- aiuti
 
 def _cartella_modulo():
@@ -237,7 +243,7 @@ def modalita_proposta(formato, prodotto=None):
     """Salumi: piegata sul cordino; etichette piccole: fronte e retro; le altre: un'etichetta."""
     if prodotto is not None and (prodotto.categoria or "") == "Salumi":
         return "piegata"
-    return "fronte_retro" if formato.layout == "compatto" else "unica"
+    return "fronte_retro" if formato.layout in LAYOUT_FRONTE_RETRO else "unica"
 
 
 # ---------------------------------------------------------------- anteprima e stampa
@@ -393,7 +399,7 @@ def salva_formato():
         setattr(f, c, v)
     f.nome, f.uso = nome, (d.get("uso") or "").strip() or None
     f.codice_foglio = (d.get("codice_foglio") or "").strip() or None
-    f.layout = d.get("layout") if d.get("layout") in ("orizzontale", "compatto") else "orizzontale"
+    f.layout = d.get("layout") if d.get("layout") in LAYOUT else "orizzontale"
     f.attivo = str(d.get("attivo", True)).lower() not in ("false", "0", "")
     db.session.add(f)
     db.session.commit()
@@ -424,7 +430,7 @@ def prova_formato(id):
     d = dati_richiesta()
     stile = d.get("stile") if d.get("stile") in stili_disponibili() else stile_attivo()
     modalita = d.get("modalita") if d.get("modalita") in MODALITA else (
-        "fronte_retro" if f.layout == "compatto" else "unica")
+        "fronte_retro" if f.layout in LAYOUT_FRONTE_RETRO else "unica")
     e = dict(ESEMPIO, prodotto_da=Impostazione.leggi("produttore", ""),
              piede=Impostazione.leggi("piede_etichette", PIEDE_PREDEFINITO))
     fd = formato_dict(f)

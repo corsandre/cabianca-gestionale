@@ -23,7 +23,23 @@
 {%- endmacro -%}
 <div class="etichetta {{ formato.layout }} parte-{{ parte }}">
   <div class="fascia"></div>
-  {% if parte == 'fronte' %}
+  {% if formato.layout == 'striscia' and parte == 'fronte' %}
+    {# striscia (es. 99,1×21,2 sul vasetto da 150 g): tutto su una riga – marchio, nome, peso #}
+    <img class="logo" src="{{ logo_url }}" alt="">
+    <div class="s-centro">
+      <div class="nome">{{ e.nome }}</div>
+      {% if e.sottotitolo %}<div class="sottotitolo">{{ e.sottotitolo }}</div>{% endif %}
+      {% if e.piede %}<div class="piede">{{ e.piede }}</div>{% endif %}
+    </div>
+    {% if e.peso %}<div class="s-peso"><div class="peso-voce">{{ e.dicitura_peso }}</div><div class="peso">{{ e.peso }}</div></div>{% endif %}
+  {% elif formato.layout == 'striscia' %}
+    {# striscia, retro (o unica): testi obbligatori a sinistra, lotto e scadenza in colonna a destra #}
+    <div class="s-testi">
+      {% if parte == 'unica' %}<div class="testata-retro">{{ e.nome }}{% if e.peso %} · {{ e.peso }}{% endif %}</div>{% endif %}
+      {{ testi(e) }}
+    </div>
+    <div class="s-lotto">{{ riquadro(e) }}</div>
+  {% elif parte == 'fronte' %}
     <div class="fronte">
       <img class="logo" src="{{ logo_url }}" alt="">
       <div class="nome">{{ e.nome }}</div>
