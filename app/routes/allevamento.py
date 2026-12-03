@@ -40,7 +40,7 @@ from app.services.allevamento_conteggio import (  # noqa: E402
     CAP_PER_BOX, LINEA_PER_BOX, POSTI_PER_BOX_STANDARD, CAPANNONI, CATEGORIE_USCITA, BOX_PER_CAP, POSTI_PER_CAP,
     REGOLA_ORA_CENSIMENTO_DAL, eventi_dopo_censimento,
     live_count as _live_count, ciclo_attivo as _get_ciclo_attivo, ciclo_scelto as _ciclo_scelto,
-    ciclo_in_avvio as _ciclo_in_avvio, oggi_del_ciclo as _oggi_del_ciclo,
+    ciclo_in_avvio as _ciclo_in_avvio, oggi_del_ciclo as _oggi_del_ciclo, controlla_capi,
 )
 GIORNI_SETTIMANA = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
 
@@ -246,6 +246,7 @@ def mortalita_new():
         qty = int(request.form.get("quantita", 1))
         causa = request.form.get("causa", "").strip() or None
         note = request.form.get("note", "").strip() or None
+        controlla_capi(ciclo, data_ev, qty, box=box_num, cap=cap)
 
         ev = EventoMortalita(
             ciclo_id=ciclo.id, data=data_ev,
@@ -287,7 +288,12 @@ def mortalita_edit(ev_id):
         qty = int(request.form.get("quantita", 1))
         if qty < 1:
             raise ValueError("Il numero di capi deve essere almeno 1.")
-        ev.data = date.fromisoformat(request.form["data"])
+        data_ev = date.fromisoformat(request.form["data"])
+        if (data_ev, cap, box_num, qty) != (ev.data, ev.capannone_numero, ev.box_numero, ev.quantita):
+            # il conteggio contiene già questo decesso (se è di quel giorno o prima): i suoi capi tornano nel box
+            rimetti = [(ev.box_numero, ev.quantita)] if ev.data <= data_ev else []
+            controlla_capi(ev.ciclo, data_ev, qty, box=box_num, cap=cap, rimetti=rimetti)
+        ev.data = data_ev
         ev.capannone_numero, ev.box_numero, ev.quantita = cap, box_num, qty
         ev.causa = request.form.get("causa", "").strip() or None
         ev.note = request.form.get("note", "").strip() or None
@@ -664,6 +670,10 @@ def _campi_uscita(s, ciclo, giorno, escludi_id=None):
         else:
             raise ValueError(f"Indica quanti capi sono usciti dal box {box}.")
         righe.append((box, n, tutto))
+    # in modifica il conteggio contiene già questa uscita: i suoi capi tornano nei box
+    rimetti = ([(r.box_numero, r.capi) for r in s.box_svuotati] or [(s.box_origine, s.quantita)]) if escludi_id else []
+    for box, n, _ in righe:
+        controlla_capi(ciclo, giorno, n, box=box, rimetti=rimetti, cosa="capi in uscita")
     s.box_svuotati = [SpostamentoBox(box_numero=b, capi=n, svuotato=t) for b, n, t in righe]
     if righe:                               # il primo box resta anche qui, per le pagine che mostrano un solo box
         s.box_origine = righe[0][0]
@@ -776,6 +786,9 @@ def spostamenti_new():
             totale_box = _campi_uscita(s, ciclo, s.data)
             if totale_box:                      # con i box indicati i capi del camion sono la loro somma
                 s.quantita = qty = totale_box
+        if tipo in ("interno", "uscita") and not s.box_svuotati and s.box_origine:
+            controlla_capi(ciclo, s.data, qty, box=s.box_origine,
+                           cosa="capi in uscita" if tipo == "uscita" else "capi da spostare")
         db.session.add(s)
         if tipo in ("entrata", "uscita"):
             _aggiungi_pagine_modello4(s, request.files.getlist("modello4"))
@@ -830,7 +843,14 @@ def spostamenti_edit(sp_id):
             peso_val = request.form.get("peso_medio_kg", "").strip()
             peso_medio = float(peso_val.replace(",", ".")) if peso_val else None
 
-        s.data = date.fromisoformat(data_str)
+        nuova_data = date.fromisoformat(data_str)
+        if tipo in ("interno", "uscita") and "usc_box" not in request.form and box_orig and \
+                (nuova_data, tipo, int(box_orig), qty) != (s.data, s.tipo, s.box_origine, s.quantita):
+            vecchio = [(r.box_numero, r.capi) for r in s.box_svuotati] or [(s.box_origine, s.quantita)]
+            controlla_capi(s.ciclo, nuova_data, qty, box=int(box_orig),
+                           rimetti=vecchio if s.tipo in ("interno", "uscita") and s.data <= nuova_data else [],
+                           cosa="capi in uscita" if tipo == "uscita" else "capi da spostare")
+        s.data = nuova_data
         # i campi delle uscite ci sono solo nel modulo di un'uscita (usc_box presente): se mancano non li tocco
         if tipo == "uscita" and "usc_box" in request.form:
             totale_box = _campi_uscita(s, s.ciclo, s.data, escludi_id=s.id)

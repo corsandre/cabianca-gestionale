@@ -253,6 +253,12 @@ struttura fisica vanno aggiornate in entrambi i file.
 - Griglia settimanale per capannone + storico completo del ciclo (paginato).
 - Per ogni evento quattro azioni da spuntare: rimozione dal PC di alimentazione, registrazione su Webfarm,
   registrazione su RIFT, invio all'ARAL. Ogni spunta salva data/ora e operatore; si può annullare.
+- **Niente decessi in un box vuoto** (3.6.8): web e bot rifiutano un decesso se quel giorno nel box (o nel
+  capannone, senza box) ci sono meno capi di quelli indicati, secondo il conteggio (ultimo censimento ± eventi).
+  Lo stesso per spostamenti interni e uscite (anche box per box del camion). In modifica i capi dell'evento
+  tornano nel conteggio; se non cambiano data, box o capi (es. solo la causa) non si controlla. Senza un
+  censimento fino a quel giorno (ciclo in avvio) il controllo non si fa (`controlla_capi` in
+  `services/allevamento_conteggio.py`).
 
 #### Spostamenti (`/allevamento/spostamenti`)
 - **Entrata** (da esterno), **Uscita** (macello, con categoria: fine ciclo 165-180 kg / scarto-sottopeso /

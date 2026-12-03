@@ -275,6 +275,9 @@ def start_bot(app):
         except ValueError:
             await update.message.reply_text("⚠️ Inserisci un numero intero positivo.")
             return MORTALITA_QTY
+        errore = _capi_mancanti(app, qty, ctx.user_data.get("mortalita_box"), ctx.user_data.get("mortalita_cap"), "morti")
+        if errore:
+            return await _rifiuta(update, errore, MORTALITA_QTY)
         ctx.user_data["mortalita_qty"] = qty
         await update.message.reply_text(
             f"Registrati {qty} morti.\nCausa (es: trauma, malattia) oppure /skip per saltare:"
@@ -286,6 +289,29 @@ def start_bot(app):
         causa = None if testo.startswith("/skip") else testo
         await _salva_mortalita(update, ctx, app, causa)
         return MAIN_MENU
+
+    def _capi_mancanti(app, qty, box, cap, cosa):
+        """Errore se oggi nel box (o nel CAP) del ciclo attivo non ci sono qty capi (3.6.8), come dal web."""
+        with app.app_context():
+            from app.models import Ciclo
+            from app.services.allevamento_conteggio import controlla_capi
+            ciclo = Ciclo.query.filter_by(attivo=True).first()
+            if not ciclo:
+                return None
+            try:
+                controlla_capi(ciclo, date.today(), qty, box=box, cap=cap, cosa=cosa)
+            except ValueError as e:
+                return str(e)
+        return None
+
+    async def _rifiuta(update, errore, stato):
+        """Box vuoto: la conversazione finisce. Capi non abbastanza: si può scrivere un numero più piccolo."""
+        if "nessun capo" in errore:
+            await update.message.reply_text(f"⚠️ {errore}\n\nNon ho salvato niente. Usa /start per ricominciare.",
+                                            reply_markup=kb_main())
+            return MAIN_MENU
+        await update.message.reply_text(f"⚠️ {errore}\n\nScrivi un numero più piccolo oppure /start per annullare.")
+        return stato
 
     async def _salva_mortalita(update, ctx, app, causa):
         cap = ctx.user_data.get("mortalita_cap")
@@ -377,6 +403,11 @@ def start_bot(app):
         cap_dest = ctx.user_data.get("spostamento_cap_dest")
         box_orig = ctx.user_data.get("spostamento_box_orig")
         box_dest = ctx.user_data.get("spostamento_box_dest")
+        if tipo in ("interno", "uscita") and box_orig:
+            errore = _capi_mancanti(app, qty, box_orig, cap_orig,
+                                    "capi in uscita" if tipo == "uscita" else "capi da spostare")
+            if errore:
+                return await _rifiuta(update, errore, SPOSTAMENTO_QTY)
 
         with app.app_context():
             from app import db

@@ -217,3 +217,40 @@ def live_count(ciclo, al_giorno=None):
         *([Spostamento.data <= al_giorno] if al_giorno else []),
     ).all()
     return applica_eventi({cb.box_numero: cb.quantita for cb in ultimo.conteggi.all()}, morti, spostamenti)
+
+
+def capi_insufficienti(presenti, capi, box=None, cap=None, giorno=None, cosa="morti"):
+    """Testo dell'errore se nel box (o, senza box, nel capannone) ci sono meno di `capi` capi, altrimenti
+    None. Calcolo puro su `presenti` {box: capi} (provato da tests/test_conteggio.py).
+
+    3.6.8 (03/12/2026): un decesso o uno spostamento da un box vuoto sballa mortalità e capi presenti
+    (il 30/11 4 morti nel box 22 già svuotato dal camion hanno nascosto 4 capi vivi)."""
+    if box:
+        n, dove = presenti.get(box, 0), f"nel box {box}"
+    else:
+        n, dove = sum(presenti.get(b, 0) for b in BOX_PER_CAP.get(cap, [])), f"nel CAP {cap}"
+    if capi <= n:
+        return None
+    quando = f" il {giorno:%d/%m/%Y}" if giorno else ""
+    risultano = "non risulta nessun capo" if n == 0 else ("risulta solo 1 capo" if n == 1 else f"risultano solo {n} capi")
+    if capi == 1:
+        cosa = {"morti": "morto"}.get(cosa, cosa.replace("capi ", "capo ", 1))
+    si_puo = "non si può registrare" if capi == 1 else "non si possono registrare"
+    return (f"{dove[0].upper()}{dove[1:]}{quando} {risultano}: {si_puo} {capi} {cosa}. "
+            "Controlla il box, o registra prima lo spostamento che ha portato lì i capi (o un nuovo censimento).")
+
+
+def controlla_capi(ciclo, giorno, capi, box=None, cap=None, rimetti=(), cosa="morti"):
+    """ValueError se quel giorno nel box (o nel capannone) del ciclo non ci sono `capi` capi.
+    rimetti: [(box, capi)] da ridare al conteggio, per la modifica di un evento che il conteggio contiene già.
+    Senza nessun censimento fino a quel giorno (es. ciclo in avvio) i capi non si sanno: niente controllo."""
+    from app.models import Censimento
+    if not Censimento.query.filter(Censimento.ciclo_id == ciclo.id, Censimento.data <= giorno).first():
+        return
+    presenti = live_count(ciclo, al_giorno=giorno)
+    for b, n in rimetti:
+        if b:
+            presenti[b] = presenti.get(b, 0) + n
+    errore = capi_insufficienti(presenti, capi, box=box, cap=cap, giorno=giorno, cosa=cosa)
+    if errore:
+        raise ValueError(errore)

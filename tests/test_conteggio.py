@@ -75,5 +75,29 @@ class ApplicaEventi(unittest.TestCase):
         self.assertEqual((r[7], r[8]), (0, 0))
 
 
+class CapiInsufficienti(unittest.TestCase):
+    """3.6.8: niente decessi o spostamenti da un box con meno capi (30/11: 4 morti nel box 22 già svuotato)."""
+
+    def test_box_vuoto(self):
+        from datetime import date
+        e = C.capi_insufficienti({22: 0, 23: 21}, 4, box=22, giorno=date(2026, 11, 30))
+        self.assertIn("Nel box 22 il 30/11/2026 non risulta nessun capo", e)
+        self.assertIn("4 morti", e)
+
+    def test_meno_capi_del_richiesto(self):
+        e = C.capi_insufficienti({49: 5}, 7, box=49, cosa="capi in uscita")
+        self.assertIn("risultano solo 5 capi", e)
+        self.assertIn("7 capi in uscita", e)
+
+    def test_capi_bastano(self):
+        self.assertIsNone(C.capi_insufficienti({23: 22}, 22, box=23))
+        self.assertIsNone(C.capi_insufficienti({23: 22}, 1, box=23))
+
+    def test_senza_box_conta_il_capannone(self):
+        # CAP 4 = box 22–36
+        self.assertIsNone(C.capi_insufficienti({22: 1, 30: 2}, 3, cap=4))
+        self.assertIn("Nel CAP 3", C.capi_insufficienti({22: 40}, 1, cap=3))
+
+
 if __name__ == "__main__":
     unittest.main()
