@@ -203,20 +203,21 @@ def live_count(ciclo, al_giorno=None):
     if al_giorno:
         q_cens = q_cens.filter(Censimento.data <= al_giorno)
     ultimo = q_cens.order_by(Censimento.data.desc(), Censimento.id.desc()).first()
-    if not ultimo:
-        return {b: 0 for b in BOX}
+    # 3.7.1: senza censimento (ciclo in avvio) si parte da zero e contano tutti gli eventi del ciclo, così le
+    # entrate dei suinetti si vedono subito; prima il conteggio restava a zero fino al primo censimento
+    dopo_m = [eventi_dopo_censimento(EventoMortalita, ultimo)] if ultimo else []
+    dopo_s = [eventi_dopo_censimento(Spostamento, ultimo)] if ultimo else []
 
     morti = EventoMortalita.query.filter(
-        EventoMortalita.ciclo_id == ciclo.id,
-        eventi_dopo_censimento(EventoMortalita, ultimo),
+        EventoMortalita.ciclo_id == ciclo.id, *dopo_m,
         *([EventoMortalita.data <= al_giorno] if al_giorno else []),
     ).all()
     spostamenti = Spostamento.query.filter(
-        Spostamento.ciclo_id == ciclo.id,
-        eventi_dopo_censimento(Spostamento, ultimo),
+        Spostamento.ciclo_id == ciclo.id, *dopo_s,
         *([Spostamento.data <= al_giorno] if al_giorno else []),
     ).all()
-    return applica_eventi({cb.box_numero: cb.quantita for cb in ultimo.conteggi.all()}, morti, spostamenti)
+    base = {cb.box_numero: cb.quantita for cb in ultimo.conteggi.all()} if ultimo else {}
+    return applica_eventi(base, morti, spostamenti)
 
 
 def capi_insufficienti(presenti, capi, box=None, cap=None, giorno=None, cosa="morti"):
