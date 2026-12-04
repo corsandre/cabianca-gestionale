@@ -693,6 +693,32 @@ def _campi_uscita(s, ciclo, giorno, escludi_id=None):
     return sum(n for _, n, _ in righe) if righe else None
 
 
+def _box_entrata(s):
+    """3.7.0: i box in cui entra un camion di suinetti, dal riquadro «Box dei suinetti» (_uscita_campi.html,
+    stessi campi usc_box/usc_capi delle uscite). Scrive le righe in spostamenti_box, il primo box anche in
+    box_destinazione. Ritorna il totale dei capi dei box, o None se non ne è stato indicato nessuno."""
+    from app.models import SpostamentoBox
+    righe = []
+    for box, capi in zip(request.form.getlist("usc_box"), request.form.getlist("usc_capi")):
+        if not box:
+            continue
+        box = int(box)
+        if any(b == box for b, _ in righe):
+            raise ValueError(f"Il box {box} è indicato due volte.")
+        n = int(capi) if capi.strip() else 0
+        if n <= 0:
+            raise ValueError(f"Indica quanti capi entrano nel box {box}.")
+        righe.append((box, n))
+    s.box_svuotati = [SpostamentoBox(box_numero=b, capi=n, svuotato=False) for b, n in righe]
+    s.numero_bolla = s.riscontro_data = s.capi_riscontrati = s.peso_morto_kg = None
+    if not righe:
+        return None
+    s.box_destinazione = righe[0][0]
+    s.capannone_destinazione = CAP_PER_BOX.get(righe[0][0])
+    s.box_origine = s.capannone_origine = None
+    return sum(n for _, n in righe)
+
+
 def _rimetti_uscita(presenti, s):
     """Rimette nel conteggio `presenti` i capi dell'uscita `s`, per modificarla: il conteggio li ha già tolti."""
     for box, n in ([(r.box_numero, r.capi) for r in s.box_svuotati] or [(s.box_origine, s.quantita)]):
@@ -719,6 +745,10 @@ def spostamenti_conteggio():
     presenti = _live_count(ciclo, al_giorno=giorno)
     if s and s.tipo == "uscita" and (giorno is None or s.data <= giorno):
         _rimetti_uscita(presenti, s)
+    elif s and s.tipo == "entrata" and (giorno is None or s.data <= giorno):   # i box come prima dell'arrivo
+        for box, n in ([(r.box_numero, r.capi) for r in s.box_svuotati] or [(s.box_destinazione, s.quantita)]):
+            if box:
+                presenti[box] = max(presenti.get(box, 0) - n, 0)
     return jsonify({str(b): n for b, n in presenti.items()})
 
 
@@ -757,8 +787,10 @@ def spostamenti_new():
             raise ValueError("Il box di origine è obbligatorio.")
         if tipo == "uscita" and not box_orig and not box_del_camion:
             raise ValueError("Indica il box di origine o i box svuotati dal camion.")
-        if tipo in ("interno", "entrata") and not box_dest:
+        if tipo == "interno" and not box_dest:
             raise ValueError("Il box di destinazione è obbligatorio.")
+        if tipo == "entrata" and not box_dest and not box_del_camion:
+            raise ValueError("Scegli i box in cui entrano i suinetti.")
 
         categoria_uscita = None
         peso_medio = None
@@ -785,6 +817,10 @@ def spostamenti_new():
         if tipo == "uscita":
             totale_box = _campi_uscita(s, ciclo, s.data)
             if totale_box:                      # con i box indicati i capi del camion sono la loro somma
+                s.quantita = qty = totale_box
+        elif tipo == "entrata":
+            totale_box = _box_entrata(s)
+            if totale_box:                      # come per le uscite: i capi entrati sono la somma dei box
                 s.quantita = qty = totale_box
         if tipo in ("interno", "uscita") and not s.box_svuotati and s.box_origine:
             controlla_capi(ciclo, s.data, qty, box=s.box_origine,
@@ -830,8 +866,10 @@ def spostamenti_edit(sp_id):
             raise ValueError("Il box di origine è obbligatorio.")
         if tipo == "uscita" and not box_orig and not box_del_camion:
             raise ValueError("Indica il box di origine o i box svuotati dal camion.")
-        if tipo in ("interno", "entrata") and not box_dest:
+        if tipo == "interno" and not box_dest:
             raise ValueError("Il box di destinazione è obbligatorio.")
+        if tipo == "entrata" and not box_dest and not box_del_camion:
+            raise ValueError("Scegli i box in cui entrano i suinetti.")
 
         categoria_uscita = None
         peso_medio = None
@@ -856,6 +894,10 @@ def spostamenti_edit(sp_id):
             totale_box = _campi_uscita(s, s.ciclo, s.data, escludi_id=s.id)
             if totale_box:
                 qty = totale_box
+        elif tipo == "entrata" and "usc_box" in request.form:
+            totale_box = _box_entrata(s)
+            if totale_box:
+                qty = totale_box
         elif tipo == "interno":
             _svuota_campi_uscita(s)
         s.tipo = tipo
@@ -865,8 +907,9 @@ def spostamenti_edit(sp_id):
         if not (tipo == "uscita" and s.box_svuotati):   # con i box del camion l'origine è il primo box (_campi_uscita)
             s.box_origine = int(box_orig) if box_orig else None
             s.capannone_origine = int(cap_orig) if cap_orig else None
-        s.box_destinazione = int(box_dest) if box_dest else None
-        s.capannone_destinazione = int(cap_dest) if cap_dest else None
+        if not (tipo == "entrata" and s.box_svuotati):  # con i box dei suinetti la destinazione è il primo box
+            s.box_destinazione = int(box_dest) if box_dest else None
+            s.capannone_destinazione = int(cap_dest) if cap_dest else None
         s.categoria_uscita = categoria_uscita
         s.peso_medio_kg = peso_medio
         db.session.commit()

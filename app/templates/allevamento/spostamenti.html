@@ -218,7 +218,7 @@
                             </select>
                         </div>
                     </div>
-                    {% if s.tipo != 'uscita' %}
+                    {% if s.tipo == 'interno' %}
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label">CAP origine</label>
@@ -266,10 +266,10 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">{{ 'Capi del camion' if s.tipo == 'uscita' else 'Numero capi' }}</label>
+                        <label class="form-label">{{ 'Capi del camion' if s.tipo == 'uscita' else 'Capi della bolla' if s.tipo == 'entrata' else 'Numero capi' }}</label>
                         <input type="number" name="quantita" class="form-control" min="1" value="{{ s.quantita }}" required>
                     </div>
-                    {% if s.tipo == 'uscita' %}{{ box_camion(s, BOX_PER_CAP) }}{% endif %}
+                    {% if s.tipo == 'uscita' %}{{ box_camion(s, BOX_PER_CAP) }}{% elif s.tipo == 'entrata' %}{{ box_camion(s, BOX_PER_CAP, 'entrata') }}{% endif %}
                     <div class="mb-3">
                         <label class="form-label">Peso medio (kg) <small class="text-muted">(solo entrata/uscita)</small></label>
                         <input type="number" name="peso_medio_kg" class="form-control" step="0.1" min="0" value="{{ s.peso_medio_kg if s.peso_medio_kg is not none else '' }}">
@@ -367,6 +367,7 @@
                         <input type="number" name="quantita" id="quantitaSpostamento" class="form-control" min="1" value="1" required>
                     </div>
                     <div id="rowBoxCamion" style="display:none">{{ box_camion(none, BOX_PER_CAP) }}</div>
+                    <div id="rowBoxEntrata" style="display:none">{{ box_camion(none, BOX_PER_CAP, 'entrata') }}</div>
                     <div class="row g-2 mb-3" id="rowPesoBolla" style="display:none">
                         <div class="col-6">
                             <label class="form-label">Peso medio (kg)</label>
@@ -456,18 +457,23 @@ function aggiornaForm() {
     const boxOrig = document.getElementById('boxOrig');
     const boxDest = document.getElementById('boxDest');
 
-    // 3.6.6: per un'uscita i box si scelgono solo nel riquadro «Box del camion» (anche da più capannoni)
+    // 3.6.6: per un'uscita i box si scelgono solo nel riquadro «Box del camion» (anche da più capannoni);
+    // 3.7.0: per un'entrata nel riquadro «Box dei suinetti»
     document.getElementById('rowOrigine').style.display = tipo === 'interno' ? '' : 'none';
-    document.getElementById('rowDest').style.display = tipo === 'uscita' ? 'none' : '';
+    document.getElementById('rowDest').style.display = tipo === 'interno' ? '' : 'none';
     boxOrig.required = tipo === 'interno';
-    boxDest.required = tipo !== 'uscita';
-    if (tipo === 'uscita') { document.getElementById('capOrig').value = ''; updateBoxOrig(); }
+    boxDest.required = tipo === 'interno';
+    if (tipo !== 'interno') {
+        document.getElementById('capOrig').value = ''; updateBoxOrig();
+        document.getElementById('capDest').value = ''; updateBoxDest();
+    }
 
     document.getElementById('rowCategoriaUscita').style.display = tipo === 'uscita' ? '' : 'none';
     document.getElementById('rowPesoBolla').style.display = (tipo === 'entrata' || tipo === 'uscita') ? '' : 'none';
     document.getElementById('rowBoxCamion').style.display = tipo === 'uscita' ? '' : 'none';
+    document.getElementById('rowBoxEntrata').style.display = tipo === 'entrata' ? '' : 'none';
     document.getElementById('rowCampiUscita').style.display = tipo === 'uscita' ? '' : 'none';
-    document.getElementById('labelQuantita').textContent = tipo === 'uscita' ? 'Capi del camion' : 'Numero capi';
+    document.getElementById('labelQuantita').textContent = tipo === 'uscita' ? 'Capi del camion' : tipo === 'entrata' ? 'Capi della bolla' : 'Numero capi';
     // un camion per il macello porta di solito 125 capi
     const qta = document.getElementById('quantitaSpostamento');
     if (tipo === 'uscita' && document.getElementById('categoriaUscita').value === 'fine_ciclo' && qta.value === '1') {
@@ -480,7 +486,10 @@ document.getElementById('categoriaUscita').addEventListener('change', aggiornaFo
 // Box del camion (3.6.6): griglia dei box con il conteggio live; toccando un box entra una riga con tutti i suoi
 // capi, oppure solo quelli che mancano ai «Capi del camion». Le righe sono i campi usc_box/usc_capi/usc_tutto
 // letti da _campi_uscita() in routes/allevamento.py.
+// Con data-modo="entrata" (3.7.0) è lo stesso riquadro per un camion di suinetti: ogni box toccato prende i capi
+// che mancano al totale della bolla, i box vuoti si possono scegliere e il conteggio live dice solo chi c'è già.
 function cbCamion(el) {
+    const entrata = el.dataset.modo === 'entrata';
     const form = el.closest('form');
     const righe = el.querySelector('.cb-camion-righe');
     const modello = el.querySelector('.cb-camion-modello');
@@ -499,17 +508,21 @@ function cbCamion(el) {
             const n = live ? (live[b.dataset.box] || 0) : null, scelto = !!riga(b.dataset.box);
             b.querySelector('.cb-camion-live').textContent = n === null ? '…' : n;
             b.classList.toggle('btn-outline-secondary', !scelto);
-            b.classList.toggle('btn-danger', scelto);
-            b.disabled = !scelto && n === 0;
+            b.classList.toggle(entrata ? 'btn-success' : 'btn-danger', scelto);
+            b.disabled = !entrata && !scelto && n === 0;
         });
         tutte().forEach(function (r) {
             const n = live ? (live[r.dataset.box] || 0) : null;
+            if (entrata) {
+                r.querySelector('.cb-camion-dopo').textContent = n === null ? '' : 'avrà ' + (n + capiDi(r));
+                return;
+            }
             r.querySelector('.cb-camion-di').textContent = n === null ? '' : 'di ' + n;
             r.querySelector('[name=usc_capi]').classList.toggle('is-invalid', n !== null && capiDi(r) > n);
         });
         const tot = somma(), obiettivo = parseInt(qta.value) || 0;
         if (!tutte().length) { totaleEl.textContent = 'nessun box scelto'; totaleEl.style.color = '#6c757d'; return; }
-        let t = 'Caricati ' + tot + (obiettivo ? ' / ' + obiettivo : '');
+        let t = (entrata ? 'Sistemati ' : 'Caricati ') + tot + (obiettivo ? ' / ' + obiettivo : '');
         if (obiettivo && tot < obiettivo) t += ' · mancano ' + (obiettivo - tot);
         if (obiettivo && tot > obiettivo) t += ' · ' + (tot - obiettivo) + ' in più';
         totaleEl.textContent = t;
@@ -529,13 +542,13 @@ function cbCamion(el) {
     function aggiungi(box) {
         const n = live ? (live[box] || 0) : 0;
         const obiettivo = parseInt(qta.value) || 0, manca = obiettivo - somma();
-        const capi = obiettivo && manca > 0 && manca < n ? manca : n;
+        const capi = entrata ? Math.max(manca, 0) : obiettivo && manca > 0 && manca < n ? manca : n;
         const r = modello.content.firstElementChild.cloneNode(true);
         r.dataset.box = box;
         r.querySelector('.cb-camion-num').textContent = box;
         r.querySelector('[name=usc_box]').value = box;
         r.querySelector('[name=usc_capi]').value = capi || '';
-        r.querySelector('[name=usc_tutto]').value = n && capi >= n ? '1' : '0';
+        r.querySelector('[name=usc_tutto]').value = !entrata && n && capi >= n ? '1' : '0';
         // in ordine di box, così la riga è facile da ritrovare
         const dopo = tutte().find(x => parseInt(x.dataset.box) > parseInt(box));
         righe.insertBefore(r, dopo || null);
@@ -550,18 +563,20 @@ function cbCamion(el) {
     el.addEventListener('input', function (e) {
         if (e.target.name !== 'usc_capi') return;
         const r = e.target.closest('.cb-camion-riga'), n = live && live[r.dataset.box], c = capiDi(r);
-        if (n && c) r.querySelector('[name=usc_tutto]').value = c >= n ? '1' : '0';
+        if (!entrata && n && c) r.querySelector('[name=usc_tutto]').value = c >= n ? '1' : '0';
         aggiorna();
     });
     qta.addEventListener('input', aggiorna);
     dataIn.addEventListener('change', carica);
     form.addEventListener('submit', function (e) {
-        if (!visibile()) { righe.innerHTML = ''; return; }     // non è un'uscita: niente box del camion
+        if (!visibile()) { righe.innerHTML = ''; return; }     // riquadro nascosto (altro tipo): niente box
         const tot = somma(), obiettivo = parseInt(qta.value) || 0;
-        if (!tutte().length) { e.preventDefault(); alert('Scegli i box da cui esce il camion.'); return; }
-        const troppi = tutte().filter(r => live && capiDi(r) > (live[r.dataset.box] || 0)).map(r => r.dataset.box);
+        if (!tutte().length) { e.preventDefault(); alert(entrata ? 'Scegli i box in cui entrano i suinetti.' : 'Scegli i box da cui esce il camion.'); return; }
+        const troppi = entrata ? [] : tutte().filter(r => live && capiDi(r) > (live[r.dataset.box] || 0)).map(r => r.dataset.box);
         let avvisi = [];
-        if (obiettivo && tot !== obiettivo) avvisi.push('Dai box escono ' + tot + ' capi, il camion ne porta ' + obiettivo + ': registro ' + tot + ' capi.');
+        if (obiettivo && tot !== obiettivo) avvisi.push(entrata
+            ? 'Nei box entrano ' + tot + ' capi, la bolla ne porta ' + obiettivo + ': registro ' + tot + ' capi.'
+            : 'Dai box escono ' + tot + ' capi, il camion ne porta ' + obiettivo + ': registro ' + tot + ' capi.');
         if (troppi.length) avvisi.push('Box ' + troppi.join(', ') + ': più capi di quelli del conteggio.');
         if (avvisi.length && !confirm(avvisi.join('\n') + '\n\nSalvo lo stesso?')) e.preventDefault();
     });

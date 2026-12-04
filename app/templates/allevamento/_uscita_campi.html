@@ -5,26 +5,35 @@
      spostamenti.html, cbCamion);
    - il riscontro del macello, che arriva giorni dopo e alimenta la scheda Soccida.
    s = lo spostamento in modifica, oppure none per uno nuovo. Lettura lato server: _campi_uscita() in routes/allevamento.py. #}
-{% macro riga_camion(box, capi, svuotato) %}
+{% macro riga_camion(box, capi, svuotato, modo='uscita') %}
 <div class="row g-1 mb-1 align-items-center cb-camion-riga" data-box="{{ box }}">
     <div class="col-3 small"><span class="fw-bold">Box <span class="cb-camion-num">{{ box }}</span></span> <span class="text-muted cb-camion-di"></span>
         <input type="hidden" name="usc_box" value="{{ box }}"></div>
-    <div class="col-3"><input type="number" name="usc_capi" class="form-control form-control-sm" min="1" value="{{ capi }}" required aria-label="Capi usciti dal box"></div>
-    <div class="col-4"><select name="usc_tutto" class="form-select form-select-sm" aria-label="Svuotato del tutto o in parte">
-        <option value="0" {{ 'selected' if not svuotato }}>in parte</option><option value="1" {{ 'selected' if svuotato }}>del tutto</option></select></div>
+    <div class="col-3"><input type="number" name="usc_capi" class="form-control form-control-sm" min="1" value="{{ capi }}" required aria-label="{{ 'Capi entrati nel box' if modo == 'entrata' else 'Capi usciti dal box' }}"></div>
+    {% if modo == 'entrata' %}<div class="col-4 small text-muted"><span class="cb-camion-dopo"></span><input type="hidden" name="usc_tutto" value="0"></div>
+    {% else %}<div class="col-4"><select name="usc_tutto" class="form-select form-select-sm" aria-label="Svuotato del tutto o in parte">
+        <option value="0" {{ 'selected' if not svuotato }}>in parte</option><option value="1" {{ 'selected' if svuotato }}>del tutto</option></select></div>{% endif %}
     <div class="col-2 text-end"><button type="button" class="btn btn-sm btn-outline-danger py-0 cb-camion-togli" title="Togli il box">&times;</button></div>
 </div>
 {% endmacro %}
 
-{% macro box_camion(s, box_per_cap) %}
-{% set gia = s.box_svuotati if s and s.box_svuotati else ([{'box_numero': s.box_origine, 'capi': s.quantita, 'svuotato': false}] if s and s.box_origine else []) %}
-<div class="mb-3 border rounded p-2 cb-camion" data-escludi="{{ s.id if s else '' }}" style="border-color:#c2185b !important">
+{# modo='entrata' (3.7.0): gli stessi campi per un camion di suinetti che entra in più box; ogni box tocco prende
+   i capi che mancano al totale della bolla, si correggono a mano. Lettura lato server: _box_entrata(). #}
+{% macro box_camion(s, box_per_cap, modo='uscita') %}
+{% set box_uno = (s.box_destinazione if modo == 'entrata' else s.box_origine) if s else none %}
+{% set gia = s.box_svuotati if s and s.box_svuotati else ([{'box_numero': box_uno, 'capi': s.quantita, 'svuotato': false}] if box_uno else []) %}
+<div class="mb-3 border rounded p-2 cb-camion" data-escludi="{{ s.id if s else '' }}" data-modo="{{ modo }}" style="border-color:{{ '#198754' if modo == 'entrata' else '#c2185b' }} !important">
     <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-1">
-        <span class="fw-bold">Box del camion</span>
+        <span class="fw-bold">{{ 'Box dei suinetti' if modo == 'entrata' else 'Box del camion' }}</span>
         <span class="small fw-bold cb-camion-totale" aria-live="polite"></span>
     </div>
+    {% if modo == 'entrata' %}
+    <div class="form-text mb-2">Scrivi sopra i capi della bolla, poi tocca i box in cui entrano, anche di capannoni diversi:
+        ogni box prende i capi che restano da sistemare, che si correggono a mano. Sotto ogni box i capi che ha già.</div>
+    {% else %}
     <div class="form-text mb-2">Tocca i box da cui esce il camion, anche di capannoni diversi: ogni box entra con tutti i capi
         del conteggio live, l'ultimo prende solo quelli che mancano ai capi del camion. I capi si correggono a mano.</div>
+    {% endif %}
     <div class="cb-camion-griglia mb-2">
         {% for cap in box_per_cap|sort %}
         <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
@@ -34,8 +43,8 @@
         </div>
         {% endfor %}
     </div>
-    <div class="cb-camion-righe">{% for r in gia %}{{ riga_camion(r.box_numero, r.capi, r.svuotato) }}{% endfor %}</div>
-    <template class="cb-camion-modello">{{ riga_camion('', '', false) }}</template>
+    <div class="cb-camion-righe">{% for r in gia %}{{ riga_camion(r.box_numero, r.capi, r.svuotato, modo) }}{% endfor %}</div>
+    <template class="cb-camion-modello">{{ riga_camion('', '', false, modo) }}</template>
 </div>
 {% endmacro %}
 
