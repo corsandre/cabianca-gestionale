@@ -128,7 +128,19 @@ def _scrivi_pasto(ciclo, data, pasto, linea, letture, nota_extra=""):
     db.session.flush()
     for l in letture:
         l.uso_pasto_id = riga.id
+    _togli_stime_pasti_finiti(data, pasto)
     return riga
+
+
+def _togli_stime_pasti_finiti(data, pasto):
+    """registra_pasto stima i pasti dopo: se uno di quelli è già finito (lettura spostata o approvata più tardi),
+    le linee che il PC non ha alimentato non devono riavere la stima (3.7.3)."""
+    from app.services.allevamento_scorte import pasto_avvenuto
+    from .recupero import DURATA_PASTO_MIN
+    adesso = datetime.now() - timedelta(minutes=DURATA_PASTO_MIN)
+    for p in range(pasto + 1, 4):
+        if pasto_avvenuto(data, p, adesso):
+            togli_stime_linee_saltate(data, p)
 
 
 def _aggiorna_orario_effettivo(data, pasto):
@@ -189,8 +201,9 @@ def registra(lettura, operatore="impianto", sovrascrivi_manuali=False):
 
 def _ricalcola_pasto(ciclo, ciclo_id, data, pasto, linea):
     """Riscrive il pasto di un ciclo dalle letture rimaste; se non ne resta nessuna toglie la riga letta dal
-    PC (un pasto inserito a mano resta)."""
+    PC (un pasto inserito a mano resta) e rifà le stime dei pasti dopo, che erano copiate da lei (3.7.3)."""
     from app.models import UsoPasto, ImpiantoLinea
+    from app.services.allevamento_pasti import ricalcola_stime
     letture = _letture_del_pasto(data, pasto, linea, ciclo_id)
     if letture:
         return _scrivi_pasto(ciclo, data, pasto, linea, letture)
@@ -198,6 +211,8 @@ def _ricalcola_pasto(ciclo, ciclo_id, data, pasto, linea):
     if riga and riga.fonte == "impianto":
         ImpiantoLinea.query.filter_by(uso_pasto_id=riga.id).update({"uso_pasto_id": None})
         db.session.delete(riga)
+        db.session.flush()
+        ricalcola_stime(ciclo.id, data, linea)
     return None
 
 
@@ -230,6 +245,54 @@ def sposta(lettura, ciclo_destinazione, operatore):
     db.session.flush()
     invalida_attribuzione_siero()
     dopo_modifica_carichi_siero()
+
+
+def ultimo_del_gruppo(orario, orari_impianto):
+    """True se dopo questo orario del PC non ce n'è un altro dello stesso pasto (gruppi_orari): solo allora il
+    pasto è finito per tutte le linee (05/12/2026: piccoli alle 8:40, grandi alle 7:40, tutti e due pasto 1)."""
+    m = orario.hour * 60 + orario.minute
+    for g in gruppi_orari(orari_impianto):
+        minuti = [o.hour * 60 + o.minute for o in g]
+        if m in minuti:
+            return m == max(minuti)
+    return True
+
+
+def togli_stime_linee_saltate(data, pasto):
+    """A pasto finito (seguito dal servizio dall'inizio), le linee che il PC non ha alimentato non hanno il pasto:
+    si tolgono le loro stime (gialle) da tutti i cicli. 3.7.3, 05/12/2026: i piccoli del ciclo in avvio fanno
+    2 pasti (8:40 e 17:30) sulla linea 1, e la stima del pasto 2 copiata dal pasto 1 restava per sempre.
+    Una linea letta (anche solo proposta) o «non letta» dal servizio (resta stimata per il recupero) non si
+    tocca. Restituisce le linee tolte."""
+    from app.models import ImpiantoEvento, ImpiantoLinea, UsoPasto
+    from .pasto import LINEA_NON_LETTA, PASTO_INIZIATO, PASTO_CONCLUSO
+    letture = ImpiantoLinea.query.filter_by(data=data, pasto=pasto).all()
+    if not letture:
+        return []           # nessuna linea letta: il pasto non è stato seguito, le stime restano
+    lette = {l.linea for l in letture}
+    giorno = datetime.combine(data, datetime.min.time())
+    nel_giorno = (ImpiantoEvento.istante >= giorno, ImpiantoEvento.istante < giorno + timedelta(days=1))
+    # il pasto (la sua ultima parte sul PC) dev'essere stato seguito tutto: iniziato visto davvero e concluso
+    ultimo = max(l.orario_pasto for l in letture)
+    inizio = ImpiantoEvento.query.filter(ImpiantoEvento.tipo == PASTO_INIZIATO, ImpiantoEvento.orario_pasto == ultimo,
+                                         *nel_giorno).order_by(ImpiantoEvento.istante.desc()).first()
+    fine = ImpiantoEvento.query.filter(ImpiantoEvento.tipo == PASTO_CONCLUSO, ImpiantoEvento.orario_pasto == ultimo,
+                                       *nel_giorno).first()
+    if not inizio or not fine or (inizio.messaggio or "").startswith("agganciato"):
+        return []
+    # una linea «non letta» quel giorno (qualunque pasto, per prudenza) resta stimata: la recupera il servizio
+    non_lette = {ev.linea for ev in ImpiantoEvento.query.filter(
+        ImpiantoEvento.tipo == LINEA_NON_LETTA, ImpiantoEvento.istante >= giorno,
+        ImpiantoEvento.istante < giorno + timedelta(days=1)).all()}
+    tolte = set()
+    for u in UsoPasto.query.filter_by(data=data, pasto=pasto, stimato=True).all():
+        if u.linea in lette or u.linea in non_lette:
+            continue
+        ImpiantoLinea.query.filter_by(uso_pasto_id=u.id).update({"uso_pasto_id": None})
+        db.session.delete(u)
+        tolte.add(u.linea)
+    db.session.flush()
+    return sorted(tolte)
 
 
 def scarta(lettura, operatore):

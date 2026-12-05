@@ -105,6 +105,33 @@ def _rifornisci_stime(ciclo_id, data, linea, pasto_inserito, riferimento):
         altro.stimato = True
 
 
+def ricalcola_stime(ciclo_id, data, linea):
+    """Rifà le stime di un giorno e linea di un ciclo dai pasti veri rimasti: ogni pasto stimato copia l'ultimo
+    pasto vero prima di lui; senza un pasto vero prima, la stima si toglie. Non crea stime nuove (un pasto
+    che la linea ha saltato, tolto da togli_stime_linee_saltate, non deve tornare).
+    3.7.3: serve quando un pasto vero lascia il ciclo (lettura del PC spostata sul ciclo nuovo, o tolta):
+    le stime copiate da lui restavano (05/12/2026: linea 1 spostata sul ciclo 12/2026, pasti 2 e 3
+    «stimati» rimasti in giallo sul ciclo 05/2026, che sulla linea 1 non ha più capi)."""
+    from app.models import ImpiantoLinea
+    righe = {u.pasto: u for u in UsoPasto.query.filter_by(ciclo_id=ciclo_id, data=data, linea=linea).all()}
+    riferimento = None
+    for pasto in TUTTI_I_PASTI:
+        riga = righe.get(pasto)
+        if riga is not None and not riga.stimato:
+            riferimento = riga
+            continue
+        if riferimento is None:
+            if riga is not None:
+                ImpiantoLinea.query.filter_by(uso_pasto_id=riga.id).update({"uso_pasto_id": None})
+                db.session.delete(riga)
+            continue
+        if riga is None:
+            continue
+        for campo in ("mangime_qli", "siero_qli", "acqua_qli", "tipo_mangime", "perc_siero", "perc_ss_siero_rif"):
+            setattr(riga, campo, getattr(riferimento, campo))
+        riga.stimato = True
+
+
 def ricalcola_brix_pasti():
     """Brix di riferimento e % di sostituzione di ogni pasto dal carico di siero a cui attribuzione_siero
     lo assegna. Da chiamare dopo aver registrato, modificato, chiuso o eliminato una consegna di siero:

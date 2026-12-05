@@ -916,9 +916,12 @@ class Servizio:
             tot = {k: sum(l.get(k) or 0 for l in self.linee_pasto) for k in COMPONENTI}
             durata = round((e.istante - self.inizio_pasto).total_seconds() / 60) if self.inizio_pasto else None
             self._salva_evento(e.tipo, e.istante, None, e.pasto)
+            saltate = self._stime_linee_saltate(e)
             self._manda(f"🏁 Pasto delle {_hm(e.pasto)} concluso" + (f" in {durata} min" if durata else "") +
                         (f": {len(self.linee_pasto)} linee – " + " · ".join(f"{k} {_q(v)}" for k, v in tot.items())
-                         if self.linee_pasto else ": nessuna linea letta, valori da inserire a mano."), chat)
+                         if self.linee_pasto else ": nessuna linea letta, valori da inserire a mano.") +
+                        (f"\nLinea {', '.join(map(str, saltate))} non alimentata in questo pasto: tolta la stima."
+                         if saltate else ""), chat)
         elif e.tipo == SIERO_INSUFFICIENTE:
             self._anomalia(e.tipo, e.istante,
                            f"🥛 <b>Dosaggio di siero inferiore al previsto</b> sulla linea {e.linea}: {_q(e.dati['reale'])} "
@@ -962,6 +965,23 @@ class Servizio:
         n = numero_pasto(e.pasto, self.orari)
         return n is not None and UsoPasto.query.filter_by(data=e.istante.date(), pasto=n, linea=e.linea,
                                                           stimato=False).first() is not None
+
+    def _stime_linee_saltate(self, e):
+        """A fine pasto (3.7.3): le linee che il PC non ha alimentato perdono la stima gialla. Solo per l'ultima
+        parte del pasto (i piccoli alle 8:40 e i grandi alle 7:40 sono lo stesso pasto) e con il collegamento
+        in automatico. Mai bloccante."""
+        from app import db
+        from .registrazione import numero_pasto, ultimo_del_gruppo, togli_stime_linee_saltate
+        if not e.pasto or not self.orari or modalita() != AUTOMATICO or not ultimo_del_gruppo(e.pasto, self.orari):
+            return []
+        try:
+            tolte = togli_stime_linee_saltate(e.istante.date(), numero_pasto(e.pasto, self.orari))
+            db.session.commit()
+            return tolte
+        except Exception as ex:
+            db.session.rollback()
+            log.warning("stime delle linee saltate non tolte: %s", ex)
+            return []
 
     def _orario_effettivo(self, e):
         """A fine pasto, se l'orario effettivo non è stato registrato con la linea 1 (linea 1 non letta),
