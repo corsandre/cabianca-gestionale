@@ -387,6 +387,7 @@ def _animali(ciclo, par, contratto):
     else:
         righe.append({"data": "–", "tipo": "Entrate suinetti", "capi": "–", "peso": "–",
                       "conto": "Da registrare in Spostamenti", "da_fare": True})
+    morto_medio = S.peso_morto_recente(D.carichi(ciclo))
     for s in D.uscite(ciclo):
         if s.categoria_uscita not in D.CATEGORIE_VERONESI:
             continue
@@ -397,6 +398,9 @@ def _animali(ciclo, par, contratto):
         elif car.riscontrato:
             resa = car.capi_riscontrati * car.peso_morto_kg / (car.capi * car.peso_vivo_kg) * 100 if car.peso_vivo_kg else None
             nota = f"Riscontrati {car.capi_riscontrati} a {n1(car.peso_morto_kg, 2)} kg" + (f", resa {n1(resa)}%" if resa else "")
+        elif not car.peso_vivo_kg and morto_medio:
+            nota = (f"In attesa del riscontro. Stimato {n0(car.capi)} × {n1(morto_medio, 2)} kg "
+                    f"(media degli ultimi riscontrati) = {n0(car.capi * morto_medio)} kg")
         else:
             nota = "In attesa del riscontro"
         righe.append({"data": gm(s.data), "tipo": "Uscita, scarti" if car.scarto else "Uscita, fine ciclo", "capi": n0(s.quantita),

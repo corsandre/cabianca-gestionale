@@ -13,7 +13,8 @@ Il conto (contratto con Veronesi)
 2. Carne valida = peso morto dei grassi + peso morto degli scarti contato in quota
    (50%). Peso morto degli scarti = peso vivo × (1 − calo peso, 16,38%).
    Un carico di grassi senza riscontro vale peso vivo × resa media dei carichi
-   riscontrati del ciclo (o la resa di partenza, 82%, se non ce ne sono).
+   riscontrati del ciclo (o la resa di partenza, 82%, se non ce ne sono). Se manca
+   anche il peso vivo vale capi × peso morto medio degli ultimi 5 carichi riscontrati.
 3. Indice di conversione = mangime consumato / carne valida.
 4. Valore €/kg = percentuale della tabella di rapporto, interpolata tra le due
    righe vicine, × prezzo di partenza × (1 + premio su tabella) / 100.
@@ -152,10 +153,25 @@ class CarnePartita:
         return self.kg_riscontrati + self.kg_da_riscontrare + self.kg_scarti
 
 
+ULTIMI_RISCONTRATI = 5     # carichi su cui si fa la media del peso morto per i camion senza peso vivo
+
+
+def peso_morto_recente(carichi, ultimi=ULTIMI_RISCONTRATI):
+    """Peso morto medio a capo (pesato sui capi) degli ultimi `ultimi` carichi di grassi riscontrati,
+    nell'ordine in cui sono partiti, o None se non ce ne sono. Gli ultimi carichi sono di solito i più
+    leggeri: per i camion ancora da riscontrare è la stima più prudente."""
+    risc = [c for c in carichi if not c.scarto and c.riscontrato and c.capi_riscontrati][-ultimi:]
+    capi = sum(c.capi_riscontrati for c in risc)
+    return sum(c.capi_riscontrati * c.peso_morto_kg for c in risc) / capi if capi else None
+
+
 def carne_partita(carichi, contratto, resa_perc=None):
     """Carne valida dei carichi partiti (regola 2). resa_perc forza la resa dei carichi
-    senza riscontro; altrimenti si usa la media dei riscontrati o la resa di partenza."""
+    senza riscontro; altrimenti si usa la media dei riscontrati o la resa di partenza.
+    Un carico senza riscontro e senza peso vivo (bolla non ancora scritta) vale capi × peso morto
+    medio degli ultimi carichi riscontrati (peso_morto_recente), finché non arriva il riscontro."""
     resa = resa_perc / 100 if resa_perc is not None else (resa_media(carichi) or contratto.resa_partenza_perc / 100)
+    morto_medio = peso_morto_recente(carichi)
     risc = attesa = scarti = 0.0
     capi_g = capi_s = 0
     for c in carichi:
@@ -167,7 +183,10 @@ def carne_partita(carichi, contratto, resa_perc=None):
             risc += c.capi_riscontrati * c.peso_morto_kg
         else:
             capi_g += c.capi
-            attesa += c.capi * (c.peso_vivo_kg or 0) * resa
+            if c.peso_vivo_kg:
+                attesa += c.capi * c.peso_vivo_kg * resa
+            elif morto_medio:
+                attesa += c.capi * morto_medio
     return CarnePartita(risc, attesa, scarti, capi_g, capi_s, resa)
 
 

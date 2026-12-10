@@ -135,6 +135,24 @@ class Carne(unittest.TestCase):
         self.assertAlmostEqual(p.kg_da_riscontrare, 130 * 175.0 * p.resa_usata, places=6)
         self.assertAlmostEqual(p.resa_usata * 100, 82.7169, places=3)
 
+    def test_senza_peso_vivo_vale_il_peso_morto_degli_ultimi_riscontrati(self):
+        # ciclo 05/2026 al 10/12: 6 camion del 30/11 (a 136,457), poi 67 (128,644) e 68–71 (134,82);
+        # i camion di oggi non hanno ancora né bolla né riscontro
+        vecchi = [S.Carico(capi=125, capi_riscontrati=125, peso_morto_kg=136.457) for _ in range(6)]
+        ultimi = [S.Carico(capi=130, capi_riscontrati=130, peso_morto_kg=128.644)] + \
+                 [S.Carico(capi=130, peso_vivo_kg=162.0, capi_riscontrati=130, peso_morto_kg=134.82) for _ in range(4)]
+        oggi = [S.Carico(capi=120), S.Carico(capi=120), S.Carico(capi=100)]
+        tutti = vecchi + ultimi + oggi
+        medio = (130 * 128.644 + 520 * 134.82) / 650
+        self.assertAlmostEqual(S.peso_morto_recente(tutti), medio, places=6)
+        p = S.carne_partita(tutti, NUOVO)
+        self.assertAlmostEqual(p.kg_da_riscontrare, 340 * medio, places=3)
+        self.assertEqual(p.capi_grassi, 750 + 650 + 340)
+
+    def test_senza_peso_vivo_e_senza_riscontri_resta_zero(self):
+        p = S.carne_partita([S.Carico(capi=100)], NUOVO)
+        self.assertEqual(p.kg_da_riscontrare, 0)
+
     def test_senza_riscontri_vale_la_resa_di_partenza(self):
         p = S.carne_partita([S.Carico(capi=100, peso_vivo_kg=170.0)], NUOVO)
         self.assertAlmostEqual(p.kg_da_riscontrare, 100 * 170 * 0.82)
