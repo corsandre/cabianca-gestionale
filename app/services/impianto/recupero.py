@@ -17,7 +17,11 @@ Regole, per non scrivere mai un dato sbagliato:
   vasca e nei tubi): si correggono con il rapporto misurato sulle altre linee dello stesso intervallo,
   che hanno tutti i pasti registrati; se non ce ne sono si usa FATTORE_RISERVA;
 - il risultato deve somigliare a un pasto vero (totale tra metà e una volta e mezza il pasto
-  registrato più vicino della stessa linea), altrimenti non si scrive niente.
+  registrato più vicino della stessa linea), altrimenti non si scrive niente;
+- 3.7.5: se i box della linea non hanno mangiato niente oltre ai pasti registrati (meno di SOGLIA_SALTATA_Q)
+  la linea è stata saltata e si scrive 0 (i piccoli fanno spesso solo 2 pasti);
+- 3.7.5: linee e box del ciclo sono quelli di quei giorni, non di adesso (con i camion che svuotavano i box
+  il rapporto box/dosato usciva 0,2–0,45 e non si recuperava più niente). Si recupera anche il ciclo in avvio.
 Gli orari delle fotografie sono quelli dell'orologio del PC: si portano all'ora reale con lo scarto
 misurato dai controlli di quel momento (il 25/10 il PC era rimasto all'ora legale per mezza giornata).
 """
@@ -32,16 +36,36 @@ log = logging.getLogger("impianto")
 GIORNI_RECUPERO = 3
 DURATA_PASTO_MIN = 80          # un pasto intero dura ~60-70 minuti
 FATTORE_RISERVA = 0.99         # consumo dei box / dosato, se non si può misurare
+SOGLIA_SALTATA_Q = 0.5         # sotto questo totale (acqua + farina + siero) la linea mancante non ha mangiato
 COMPONENTI_PC = {1: "acqua", 2: "farina", 3: "farina", 4: "farina", 5: "siero"}
+
+
+def _linee_del_giorno(ciclo, giorno):
+    """Linee con capi del ciclo in quel giorno (a inizio o fine giornata: i camion svuotano i box di giorno)."""
+    from app.services.allevamento_conteggio import live_count, LINEA_PER_BOX
+    return {LINEA_PER_BOX[b] for g in (giorno - timedelta(days=1), giorno)
+            for b, n in live_count(ciclo, al_giorno=g).items() if n > 0 and b in LINEA_PER_BOX}
+
+
+def _box_del_periodo(ciclo, dal, al, cache):
+    """Box con capi del ciclo in almeno un giorno tra dal−1 e al (date)."""
+    from app.services.allevamento_conteggio import live_count
+    out = set()
+    g = dal - timedelta(days=1)
+    while g <= al:
+        if g not in cache:
+            cache[g] = {b for b, n in live_count(ciclo, al_giorno=g).items() if n > 0}
+        out |= cache[g]
+        g += timedelta(days=1)
+    return out
 
 
 def linee_mancanti(ciclo, oggi=None, adesso=None):
     """[(data, pasto, linea)] di pasti già avvenuti degli ultimi giorni con la linea ancora stimata."""
     from app.models import UsoPasto
-    from app.services.allevamento_scorte import pasto_avvenuto, _linee_attive
+    from app.services.allevamento_scorte import pasto_avvenuto
     oggi = oggi or date.today()
     adesso = adesso or datetime.now()
-    attive = _linee_attive()
     righe = {(u.data, u.pasto, u.linea): u for u in UsoPasto.query.filter(
         UsoPasto.ciclo_id == ciclo.id, UsoPasto.data >= oggi - timedelta(days=GIORNI_RECUPERO)).all()}
     out = []
@@ -49,6 +73,7 @@ def linee_mancanti(ciclo, oggi=None, adesso=None):
         d = oggi - timedelta(days=g)
         if d < ciclo.data_inizio:
             continue
+        attive = _linee_del_giorno(ciclo, d)
         for pasto in (1, 2, 3):
             if not pasto_avvenuto(d, pasto, adesso - timedelta(minutes=DURATA_PASTO_MIN)):
                 continue
@@ -76,17 +101,24 @@ def _scarto_al(istante_pc):
 
 def _intervalli(righe, box_validi=None):
     """[(inizio, fine, {linea: {comp: q}})] in ora reale, uno per fotografia (dalla precedente).
-    box_validi: solo questi box (con un ciclo in avvio, i box del ciclo attivo: i piccoli non contano)."""
+    box_validi(inizio, fine): i box da contare in quell'intervallo (con i cicli accavallati, quelli del ciclo che
+    si recupera in quei giorni), None = tutti."""
     from app.services.allevamento_conteggio import LINEA_PER_BOX
-    per_foto = defaultdict(lambda: defaultdict(lambda: defaultdict(float)))
+    per_foto = defaultdict(lambda: defaultdict(float))       # {istante: {(box, comp): q}}
     for istante, box, comp, kg in righe:
-        if box_validi is not None and box not in box_validi:
-            continue
         if box in LINEA_PER_BOX and comp in COMPONENTI_PC:
-            per_foto[istante][LINEA_PER_BOX[box]][COMPONENTI_PC[comp]] += kg / 100
+            per_foto[istante][(box, COMPONENTI_PC[comp])] += kg / 100
     foto = sorted(per_foto)
     reali = {f: f + timedelta(seconds=_scarto_al(f)) for f in foto}
-    return [(reali[a], reali[b], per_foto[b]) for a, b in zip(foto, foto[1:])]
+    out = []
+    for a, b in zip(foto, foto[1:]):
+        validi = box_validi(reali[a], reali[b]) if box_validi else None
+        consumi = defaultdict(lambda: defaultdict(float))
+        for (box, comp), q in per_foto[b].items():
+            if validi is None or box in validi:
+                consumi[LINEA_PER_BOX[box]][comp] += q
+        out.append((reali[a], reali[b], consumi))
+    return out
 
 
 def _pasti_nell_intervallo(inizio, fine, linea, righe_uso):
@@ -118,9 +150,9 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
     dal = min(d for d, _, _ in mancanti) - timedelta(days=1)
     from app.services.allevamento_scorte import cicli_in_avvio_ids
     box_validi = None
-    if cicli_in_avvio_ids():      # cicli accavallati: solo i consumi dei box con capi del ciclo attivo
-        from app.services.allevamento_conteggio import live_count
-        box_validi = {b for b, n in live_count(ciclo).items() if n > 0}
+    if cicli_in_avvio_ids():      # cicli accavallati: solo i consumi dei box con capi del ciclo in quei giorni
+        cache = {}
+        box_validi = lambda inizio, fine: _box_del_periodo(ciclo, inizio.date(), fine.date(), cache)  # noqa: E731
     intervalli = _intervalli(lettore.consumi_per_box(dal), box_validi)
     righe_uso = {(u.data, u.pasto, u.linea): u for u in UsoPasto.query.filter(
         UsoPasto.ciclo_id == ciclo.id, UsoPasto.data >= dal - timedelta(days=1)).all()}
@@ -129,16 +161,16 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
         # rapporto consumo dei box / dosato, dalle linee con tutti i pasti dell'intervallo registrati
         fattori, da_fare = [], []
         for linea in (1, 2, 3):
-            if linea not in consumi:
-                continue
             pasti, a_cavallo = _pasti_nell_intervallo(inizio, fine, linea, righe_uso)
             if a_cavallo or not pasti:
                 continue
             mancano = [p for p in pasti if (p[0], p[1], linea) in mancanti]
+            if linea not in consumi and not mancano:
+                continue        # nessun box della linea ha mangiato: serve solo se c'è una linea da recuperare (a 0)
             noti = [righe_uso[(d, p, linea)] for d, p in pasti
                     if (d, p, linea) in righe_uso and not righe_uso[(d, p, linea)].stimato]
             dosato = sum((u.mangime_qli or 0) + (u.siero_qli or 0) + (u.acqua_qli or 0) for u in noti)
-            box = sum(consumi[linea].values())
+            box = sum(consumi.get(linea, {}).values())
             if not mancano and dosato > 0 and len(noti) == len(pasti):
                 fattori.append(box / dosato)
             elif len(mancano) == 1 and len(noti) == len(pasti) - 1:
@@ -149,7 +181,7 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
                      FATTORE_RISERVA)
             fattore = FATTORE_RISERVA
         for linea, (d, pasto), noti in da_fare:
-            c = consumi[linea]
+            c = consumi.get(linea, {})
             valori = {
                 "farina": round(c.get("farina", 0) / fattore - sum(u.mangime_qli or 0 for u in noti), 2),
                 "siero": round(c.get("siero", 0) / fattore - sum(u.siero_qli or 0 for u in noti), 2),
@@ -159,20 +191,23 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
                 log.info("recupero: linea %s pasto %s del %s negativa %s, saltata", linea, pasto, d, valori)
                 continue
             valori = {k: max(0.0, v) for k, v in valori.items()}
+            saltata = sum(valori.values()) < SOGLIA_SALTATA_Q
+            if saltata:
+                valori = {"farina": 0.0, "siero": 0.0, "acqua": 0.0}
             valori = normalizza_siero(valori)
             totale = sum(valori.values())
             vicino = min(noti, key=lambda u: abs((u.data - d).days * 3 + u.pasto - pasto)) if noti else None
             riferimento = ((vicino.mangime_qli or 0) + (vicino.siero_qli or 0) + (vicino.acqua_qli or 0)) if vicino else None
-            if riferimento and not 0.5 * riferimento <= totale <= 1.5 * riferimento:
+            if not saltata and riferimento and not 0.5 * riferimento <= totale <= 1.5 * riferimento:
                 log.info("recupero: linea %s pasto %s del %s fuori misura (%.2f q contro %.2f q), saltata",
                          linea, pasto, d, totale, riferimento)
                 continue
             riga = registra_pasto(ciclo_id=ciclo.id, data=d, pasto=pasto, linea=linea, mangime_qli=valori["farina"],
-                                  siero_qli=valori["siero"], acqua_qli=valori["acqua"])
+                                  siero_qli=valori["siero"], acqua_qli=valori["acqua"], rifornisci=not saltata)
             riga.fonte = "impianto"
             riga.note = (f"Recuperata dai consumi per box del PC ({inizio:%d/%m %H:%M} → {fine:%d/%m %H:%M}, "
-                         f"meno gli altri pasti della linea; consumi dei box / dosato {fattore:.3f}): linea non letta "
-                         f"dallo schermo")
+                         f"meno gli altri pasti della linea; consumi dei box / dosato {fattore:.3f}): "
+                         + ("i box non hanno mangiato, linea saltata" if saltata else "linea non letta dallo schermo"))
             righe_uso[(d, pasto, linea)] = riga
             mancanti.discard((d, pasto, linea))
             recuperate.append((d, pasto, linea, valori))

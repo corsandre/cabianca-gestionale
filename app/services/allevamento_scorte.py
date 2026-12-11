@@ -58,6 +58,8 @@ from datetime import date, datetime, timedelta, time as dt_time
 from app import db
 from app.models import Setting, ConsegnaSiero, ConsegnaMangime, UsoPasto
 
+ORE_PASTO_COMPLETO = 3     # dopo quante ore dall'orario un pasto si scala anche con qualche linea mancante
+
 DEFAULTS = {
     "allevamento_capacita_mangime_q": "400",
     "allevamento_soglia_mangime_pasti": "6",
@@ -179,6 +181,12 @@ def pasto_completo(campo, data_pasto, pasto, linee_attive=None, conto=None):
     inserite)."""
     if not pasto_avvenuto(data_pasto, pasto):
         return False
+    # 3.7.5: passate ORE_PASTO_COMPLETO ore il pasto conta con le linee che ha (una linea che manca vale 0).
+    # Le linee attive sono quelle di adesso: applicate ai pasti vecchi li rendevano incompleti per sempre
+    # (11/12: suinetti nuovi sulla linea 3, tutti i pasti precedenti del ciclo con la sola linea 1 non si
+    # scalavano più) e i piccoli spesso fanno solo 2 pasti.
+    if _datetime_pasto(data_pasto, pasto) + timedelta(hours=ORE_PASTO_COMPLETO) <= datetime.now():
+        return True
     linee_attive = linee_attive if linee_attive is not None else _linee_attive(conto)
     valori = {
         r.linea: getattr(r, campo)

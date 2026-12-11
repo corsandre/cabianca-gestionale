@@ -433,19 +433,36 @@ class Servizio:
         self.ultimo_recupero = adesso
         if modalita() != AUTOMATICO:
             return
-        ciclo = _get_ciclo_attivo()
-        if not ciclo or not linee_mancanti(ciclo, adesso=adesso):
-            return
-        try:
-            recuperate = recupera(self.lettore, ciclo, adesso=adesso)
-        except Exception as e:
-            log.warning("recupero delle linee non lette non riuscito: %s", e)
-            return
-        for d, pasto, linea, v in recuperate:
-            testo = (f"♻️ <b>Linea {linea}</b> del pasto {pasto} del {d:%d/%m} recuperata dai consumi per box del PC: "
-                     f"farina {_q(v['farina'])} · siero {_q(v['siero'])} · acqua {_q(v['acqua'])} – registrata nel gestionale.")
-            self._salva_evento("linea_recuperata", adesso, testo, None, linea)
-            self._manda(testo, self._chat_pasti())
+        from app.models import Ciclo
+        attivo = _get_ciclo_attivo()
+        # 3.7.5: anche il ciclo in avvio (con i cicli accavallati), ciascuno con i suoi box
+        cicli = ([attivo] if attivo else []) + Ciclo.query.filter_by(in_avvio=True).all()
+        for ciclo in cicli:
+            if not linee_mancanti(ciclo, adesso=adesso):
+                continue
+            try:
+                recuperate = recupera(self.lettore, ciclo, adesso=adesso)
+            except Exception as e:
+                log.warning("recupero delle linee non lette non riuscito (%s): %s", ciclo.nome, e)
+                continue
+            dove = f" ({html.escape(ciclo.nome)})" if ciclo.in_avvio else ""
+            testi = []
+            for d, pasto, linea, v in recuperate:
+                if not any(v.values()):
+                    testo = (f"♻️ <b>Linea {linea}</b> del pasto {pasto} del {d:%d/%m}{dove}: secondo i consumi per box "
+                             f"del PC non ha mangiato (linea saltata) – registrata a 0 nel gestionale.")
+                else:
+                    testo = (f"♻️ <b>Linea {linea}</b> del pasto {pasto} del {d:%d/%m}{dove} recuperata dai consumi per box "
+                             f"del PC: farina {_q(v['farina'])} · siero {_q(v['siero'])} · acqua {_q(v['acqua'])} – "
+                             f"registrata nel gestionale.")
+                self._salva_evento("linea_recuperata", adesso, testo, None, linea)
+                testi.append(testo)
+            if len(testi) > 3:      # tante in una volta (es. il primo giro dopo l'aggiornamento): un messaggio solo
+                self._manda(f"♻️ <b>{len(testi)} linee</b>{dove} sistemate dai consumi per box del PC:\n" + "\n".join(
+                    t.replace("♻️ ", "• ") for t in testi), self._chat_pasti())
+            else:
+                for testo in testi:
+                    self._manda(testo, self._chat_pasti())
 
     # ── controllo periodico ────────────────────────────────────────────────
     def _controllo(self, adesso):

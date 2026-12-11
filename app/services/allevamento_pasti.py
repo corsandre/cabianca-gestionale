@@ -49,9 +49,10 @@ def calcola_perc_siero(mangime_qli, siero_qli, perc_ss_siero):
     return round(ss_siero / denom * 100, 1)
 
 
-def registra_pasto(ciclo_id, data, pasto, linea, mangime_qli=None, siero_qli=None, acqua_qli=None):
+def registra_pasto(ciclo_id, data, pasto, linea, mangime_qli=None, siero_qli=None, acqua_qli=None, rifornisci=True):
     """Salva un inserimento manuale per (data, pasto, linea) e, se pasto è il
-    primo della giornata, aggiorna i pasti successivi ancora "stimati"."""
+    primo della giornata, aggiorna i pasti successivi ancora "stimati".
+    rifornisci=False: le stime successive restano come sono (una linea saltata, a 0, non è una stima buona)."""
     tipo_mangime = ultimo_tipo_mangime(ciclo_id)
     perc_ss_siero = ultima_perc_sostanza_secca_siero(ciclo_id)
     perc_siero = calcola_perc_siero(mangime_qli, siero_qli, perc_ss_siero)
@@ -74,7 +75,8 @@ def registra_pasto(ciclo_id, data, pasto, linea, mangime_qli=None, siero_qli=Non
         )
         db.session.add(riga)
 
-    _rifornisci_stime(ciclo_id, data, linea, pasto, riga)
+    if rifornisci:
+        _rifornisci_stime(ciclo_id, data, linea, pasto, riga)
 
     return riga
 
