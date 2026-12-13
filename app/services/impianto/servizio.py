@@ -441,11 +441,13 @@ class Servizio:
             if not linee_mancanti(ciclo, adesso=adesso):
                 continue
             try:
-                recuperate = recupera(self.lettore, ciclo, adesso=adesso)
+                recuperate, sospese = recupera(self.lettore, ciclo, adesso=adesso)
             except Exception as e:
                 log.warning("recupero delle linee non lette non riuscito (%s): %s", ciclo.nome, e)
                 continue
             dove = f" ({html.escape(ciclo.nome)})" if ciclo.in_avvio else ""
+            for inizio, fine, riavvii, ferme in sospese:
+                self._avviso_recupero_sospeso(adesso, inizio, fine, riavvii, ferme, dove)
             testi = []
             for d, pasto, linea, v, altri in recuperate:
                 if not any(v.values()):
@@ -465,6 +467,25 @@ class Servizio:
             else:
                 for testo in testi:
                     self._manda(testo, self._chat_pasti())
+
+    def _avviso_recupero_sospeso(self, adesso, inizio, fine, riavvii, ferme, dove):
+        """Una volta sola per intervallo (e ciclo): linee non recuperate perché il programma del PC è ripartito."""
+        from app.models import ImpiantoEvento
+        chiave = f"fotografie dei consumi del {inizio:%d/%m %H:%M} e del {fine:%d/%m %H:%M}{dove}"
+        if ImpiantoEvento.query.filter(ImpiantoEvento.tipo == "recupero_sospeso",
+                                       ImpiantoEvento.messaggio.contains(chiave)).first():
+            return
+        per_linea = {}
+        for d, pasto, linea in ferme:
+            per_linea.setdefault(linea, []).append(f"{pasto} del {d:%d/%m}")
+        elenco = "; ".join(f"linea {linea}: pasto {' e '.join(p)}" for linea, p in sorted(per_linea.items()))
+        ore = ", ".join(f"{a:%d/%m %H:%M}" for a in riavvii)
+        testo = (f"⚠️ <b>Linee da controllare</b> ({elenco}): non le recupero dai consumi per box perché tra le "
+                 f"{chiave} il programma del PC (EM2000) è ripartito ({ore}: riavvio o errore) e i consumi "
+                 f"registrati possono essere incompleti. Restano gialle e contano con la stima: se i pasti sono stati "
+                 f"distribuiti normalmente va bene così, altrimenti correggile a mano in Alimentazione.")
+        self._salva_evento("recupero_sospeso", adesso, testo)
+        self._manda(testo, self._chat_pasti())
 
     # ── controllo periodico ────────────────────────────────────────────────
     def _controllo(self, adesso):

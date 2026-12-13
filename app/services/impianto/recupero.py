@@ -27,6 +27,10 @@ Regole, per non scrivere mai un dato sbagliato:
   la linea è stata saltata e si scrive 0 (i piccoli fanno spesso solo 2 pasti);
 - 3.7.5: linee e box del ciclo sono quelli di quei giorni, non di adesso (con i camion che svuotavano i box
   il rapporto box/dosato usciva 0,2–0,45 e non si recuperava più niente). Si recupera anche il ciclo in avvio.
+- 3.7.7: niente recupero automatico in un intervallo in cui il programma del PC (EM2000) è ripartito, per un
+  riavvio del PC o dopo un errore: il 12/12 EM2000 è andato in errore (Wine) durante il pasto 3, il mangime della
+  linea 3 è stato distribuito ma i consumi per box non l'hanno registrato. Quelle linee restano gialle (contano
+  con la stima) e il servizio avvisa una volta sola: le controlla l'allevatore;
 Gli orari delle fotografie sono quelli dell'orologio del PC: si portano all'ora reale con lo scarto
 misurato dai controlli di quel momento (il 25/10 il PC era rimasto all'ora legale per mezza giornata).
 """
@@ -156,13 +160,14 @@ def _letto(righe_uso, d, pasto, linea):
     return u is not None and not u.stimato
 
 
-def _pasti_da_contare(intervalli, k, linea, righe_uso):
+def _pasti_da_contare(intervalli, k, linea, righe_uso, sospetti=()):
     """Pasti della linea il cui consumo è nell'intervallo k, None se non si può dire (pasto a cavallo).
     Un pasto letto a cavallo di una fotografia si conta tutto qui se nell'intervallo vicino la linea non ha
-    consumato niente oltre ai suoi pasti, tutto di là se là resta proprio quel pasto; altrimenti è diviso."""
+    consumato niente oltre ai suoi pasti, tutto di là se là resta proprio quel pasto; altrimenti è diviso.
+    sospetti: indici degli intervalli con un riavvio del programma del PC (consumi non affidabili)."""
     def resto(j, escluso):
         """Consumo della linea nell'intervallo j meno i suoi pasti letti; None se non si sa."""
-        if not 0 <= j < len(intervalli):
+        if not 0 <= j < len(intervalli) or j in sospetti:
             return None
         dentro, a_cavallo = _pasti_nell_intervallo(intervalli[j][0], intervalli[j][1], linea, righe_uso)
         if any(p != escluso for p, _ in a_cavallo) or not all(_letto(righe_uso, d, p, linea) for d, p in dentro):
@@ -214,15 +219,16 @@ def _dividi(resto, mancano, linea, righe_uso, riferimento):
 
 
 def recupera(lettore, ciclo, oggi=None, adesso=None):
-    """Recupera le linee mancanti che si possono ricavare.
-    Restituisce [(data, pasto, linea, valori, [altri pasti con cui è diviso il consumo, es. "3 del 12/12"])]."""
+    """Recupera le linee mancanti che si possono ricavare. Restituisce (recuperate, sospese):
+    recuperate = [(data, pasto, linea, valori, [altri pasti con cui è diviso il consumo, es. "3 del 12/12"])],
+    sospese = [(inizio, fine, [riavvii del programma del PC], [(data, pasto, linea) non recuperate])]."""
     from app.models import UsoPasto
     from app.services.allevamento_pasti import registra_pasto, dopo_modifica_carichi_siero
     from .registrazione import normalizza_siero
     oggi = oggi or date.today()
     mancanti = set(linee_mancanti(ciclo, oggi, adesso))
     if not mancanti:
-        return []
+        return [], []
     dal = min(d for d, _, _ in mancanti) - timedelta(days=1)
     from app.services.allevamento_scorte import cicli_in_avvio_ids
     box_validi = None
@@ -232,12 +238,23 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
     intervalli = _intervalli(lettore.consumi_per_box(dal), box_validi)
     righe_uso = {(u.data, u.pasto, u.linea): u for u in UsoPasto.query.filter(
         UsoPasto.ciclo_id == ciclo.id, UsoPasto.data >= dal - timedelta(days=1)).all()}
-    recuperate = []
+    avvii = [a + timedelta(seconds=_scarto_al(a)) for a in lettore.avvii_programma(dal - timedelta(days=1))]
+    riavvii = {k: [a for a in avvii if inizio < a <= fine] for k, (inizio, fine, _) in enumerate(intervalli)}
+    sospetti = {k for k, v in riavvii.items() if v}
+    recuperate, sospese = [], []
     for k, (inizio, fine, consumi) in enumerate(intervalli):
+        if k in sospetti:
+            ferme = sorted((d, p, linea) for linea in (1, 2, 3)
+                           for d, p in _pasti_nell_intervallo(inizio, fine, linea, righe_uso)[0]
+                           if (d, p, linea) in mancanti)
+            if ferme:
+                log.info("recupero: %s-%s programma del PC ripartito %s, non recupero %s", inizio, fine, riavvii[k], ferme)
+                sospese.append((inizio, fine, riavvii[k], ferme))
+            continue
         # rapporto consumo dei box / dosato, dalle linee con tutti i pasti dell'intervallo registrati
         fattori, da_fare = [], []
         for linea in (1, 2, 3):
-            pasti = _pasti_da_contare(intervalli, k, linea, righe_uso)
+            pasti = _pasti_da_contare(intervalli, k, linea, righe_uso, sospetti)
             if not pasti:
                 continue
             mancano = [p for p in pasti if (p[0], p[1], linea) in mancanti]
@@ -296,4 +313,4 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
     if recuperate:
         db.session.commit()
         dopo_modifica_carichi_siero()
-    return recuperate
+    return recuperate, sospese

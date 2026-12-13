@@ -171,6 +171,12 @@ class LettoreImpianto:
         componente 1 = acqua, 2-4 = farina, 5 = siero. [] se l'impianto non li registra."""
         return []
 
+    def avvii_programma(self, dal) -> list:
+        """Istanti (orologio del PC) dal giorno `dal` in cui il programma dell'impianto è (ri)partito, per un
+        riavvio del PC o dopo un errore: in quei periodi i consumi per box possono essere incompleti.
+        [] se l'impianto non lo sa."""
+        return []
+
     def razione_per_box(self) -> dict:
         """% della razione impostata per ogni box sull'impianto {numero box: %}; {} se non la sa."""
         return {}

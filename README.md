@@ -662,6 +662,9 @@ scritto niente e non resta nessun file (la fotografia viaggia compressa sulla co
   mancano più pasti della linea (collegamento caduto per mezza giornata) il consumo si divide tra loro in proporzione
   alle stime: il totale, e quindi la giacenza, è esatto, la divisione tra i pasti approssimata. Un pasto letto a cavallo
   di una fotografia si conta tutto da una parte se dall'altra la linea non ha mangiato (o ha mangiato proprio quello).
+  Dalla 3.7.7 il recupero non si fa negli intervalli in cui EM2000 è ripartito (riavvio del PC o errore di Wine, dal
+  registro `exe/log_versioni.txt`): i consumi per box possono essere incompleti (12/12: pasto distribuito ma non
+  registrato). Le linee restano gialle, contano con la stima, e arriva un solo avviso ⚠️ «Linee da controllare».
 - *Sostituto del siero* (`COMPOSOST.DB`, finestra «Sostituzione mangimi» di EM2000): quando il siero manca il PC lo
   sostituisce con acqua + una % di farina in peso (es. 95% + 5%). Se quella farina è più di mezzo punto lontana dal
   Brix del siero, avviso al cambio (e nel riepilogo del mattino), perché senza siero i suini ricevono meno (o più)
@@ -718,6 +721,7 @@ Stato che il servizio ricorda nelle impostazioni (`settings`): `impianto_vuoto_s
 | `services/impianto/pasto.py` | `TracciaPasto`: segue il pasto lettura per lettura ed emette gli eventi |
 | `services/impianto/registrazione.py` | Dalle letture ai consumi del gestionale (proposte, registrazione, orario effettivo) |
 | `services/impianto/recupero.py` | Recupero delle linee non lette dai consumi per box del PC (CONS-GIO.CSV) |
+| `services/impianto/em2000/registro.py` | Avvii di EM2000 dal registro delle versioni (blocco del recupero) |
 | `services/impianto/servizio.py` | Il servizio: controlli, pasti, messaggi, anomalie |
 | `routes/impianto.py` | Impostazioni, chiave, prova, fotografie, approvazione/scarto delle letture |
 

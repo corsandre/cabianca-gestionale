@@ -15,6 +15,7 @@ from datetime import time
 
 from ..base import LettoreImpianto, EsitoControllo, LetturaSchermo, SCONOSCIUTA
 from . import paradox, schermo
+from .registro import leggi_avvii
 
 EM2000 = "/root/.wine/drive_d/em2000"
 ORARI_DB = f"{EM2000}/pc/db/new/ORARI.DB"
@@ -26,6 +27,7 @@ COMPOSOST_DB = f"{EM2000}/pc/db/new/COMPOSOST.DB"         # sostituti di ogni co
 CURVE_DB = f"{EM2000}/pc/db/new/CurveNEW.DB"              # nomi delle curve di alimentazione (TIPO 0 = ingrasso)
 CURVE_PUNTI_DB = f"{EM2000}/pc/db/new/curvepuntoNEW.db"    # punti: una riga per punto, colonne HGEn/HGPn/HGn della curva n
 CONS_GIO_CSV = f"{EM2000}/STORICI/CONSUM/CONS-GIO.CSV"    # consumi per box tra una fotografia e l'altra
+LOG_VERSIONI = f"{EM2000}/exe/log_versioni.txt"           # una riga per processo a ogni avvio di EM2000
 CMD_FOTOGRAFIA = "XAUTHORITY=/root/.Xauthority nice -n 19 xwd -root -display :0 -silent | nice -n 19 gzip -1"
 
 
@@ -202,6 +204,12 @@ class LettoreEM2000(LettoreImpianto):
             if istante.date() >= dal:
                 out.append((istante, box, comp, kg))
         return out
+
+    def avvii_programma(self, dal):
+        """Avvii di EM2000 (processo «auto») dal giorno `dal`, dal registro delle versioni: righe come
+        «Data=12-12-26-Sat_18.02.55,Proc=/root/.wine/drive_d/em2000/exe/auto,...». Il 12/12 EM2000 è andato in
+        errore (Wine) durante il pasto 3: il mangime è stato distribuito ma CONS-GIO non l'ha registrato."""
+        return leggi_avvii(self._esegui(f"tail -n 300 '{LOG_VERSIONI}'").decode("latin-1", errors="replace"), dal)
 
     def durata_miscelazione(self, lettura):
         """Tempo di miscelazione (Ricette.DB, TIMMIXMIN/TIMMIXSEC) della ricetta in uso, None se non si sa."""
