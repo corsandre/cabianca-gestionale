@@ -271,8 +271,8 @@
                     </div>
                     {% if s.tipo == 'uscita' %}{{ box_camion(s, BOX_PER_CAP) }}{% elif s.tipo == 'entrata' %}{{ box_camion(s, BOX_PER_CAP, 'entrata') }}{% endif %}
                     <div class="mb-3">
-                        <label class="form-label">Peso medio (kg) <small class="text-muted">(solo entrata/uscita)</small></label>
-                        <input type="number" name="peso_medio_kg" class="form-control" step="0.1" min="0" value="{{ s.peso_medio_kg if s.peso_medio_kg is not none else '' }}">
+                        <label class="form-label">Peso medio (kg) <small class="text-muted">({{ 'della bolla: da qui età e peso dei box' if s.tipo == 'entrata' else 'solo entrata/uscita' }})</small></label>
+                        <input type="number" name="peso_medio_kg" class="form-control" step="0.1" min="0" value="{{ s.peso_medio_kg if s.peso_medio_kg is not none else '' }}"{{ ' required' if s.tipo == 'entrata' else '' }}>
                     </div>
                     {% if s.tipo == 'uscita' %}{{ riscontro(s) }}{% endif %}
                     <div class="mb-3">
@@ -370,7 +370,7 @@
                     <div id="rowBoxEntrata" style="display:none">{{ box_camion(none, BOX_PER_CAP, 'entrata') }}</div>
                     <div class="row g-2 mb-3" id="rowPesoBolla" style="display:none">
                         <div class="col-6">
-                            <label class="form-label">Peso medio (kg)</label>
+                            <label class="form-label">Peso medio (kg) <small class="text-muted">(per le entrate è obbligatorio: da qui età e peso dei box)</small></label>
                             <input type="number" name="peso_medio_kg" class="form-control" step="0.1" min="0">
                         </div>
                         <div class="col-6">

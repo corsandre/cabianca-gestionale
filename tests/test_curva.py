@@ -132,6 +132,16 @@ class ScartiCensimenti(unittest.TestCase):
         self.assertEqual((arr[5].data, arr[5].eta), (D(2026, 5, 26), 10.0))
         self.assertEqual(arr[2].tipo, C.ENTRATA)           # già arrivato: lo spostamento del 27 non lo cambia
 
+    def test_due_camion_nello_stesso_box_media_pesata(self):
+        D = self.D
+        # box 9: 10 capi a 26 kg (età 0) e 30 capi a 30 kg (età 7) lo stesso giorno → 5,25; senza capi conta 1 a 1
+        entrate = [(D(2026, 5, 19), 9, 26.0, 10), (D(2026, 5, 19), 9, 30.0, 30), (D(2026, 5, 19), 8, 26.0),
+                   (D(2026, 5, 19), 8, 30.0), (D(2026, 5, 25), 9, 34.0, 50)]
+        arr = C.arrivi([], entrate, [], self.PUNTI)
+        self.assertAlmostEqual(arr[9].eta, 5.25)
+        self.assertAlmostEqual(arr[8].eta, 3.5)
+        self.assertEqual(arr[9].data, D(2026, 5, 19))       # il camion di un altro giorno non cambia l'arrivo
+
     def test_oggi_razione_e_mangime(self):
         D = self.D
         cens = [(D(2026, 5, 26), {1: (40, 9, 33.5)})]

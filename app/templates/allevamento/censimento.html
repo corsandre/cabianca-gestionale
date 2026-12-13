@@ -16,6 +16,10 @@
 {% else %}
 
 <!-- Conteggio live per capannone -->
+{% if proiezione.values() | selectattr('fonte') | list %}
+<p class="text-muted small mb-2">≈ età e peso stimati dal peso medio della bolla d'arrivo e dalla curva, per i box che non hanno
+    ancora un censimento: li sostituisce il primo censimento.</p>
+{% endif %}
 <div class="d-flex justify-content-between align-items-center mb-2">
     <h6 class="text-uppercase text-muted small mb-0">Conteggio live (ultimo snapshot + delta eventi)</h6>
     <div class="fw-bold"><span style="color:#c2185b">{{ totale_live }}</span> <span class="text-muted small">suini totali</span></div>
@@ -37,8 +41,8 @@
                         B{{ b }}: {{ live.get(b, 0) }}{{ ' ⚠' if sopra_capienza else '' }}
                     </span>
                     {% if proj and live.get(b,0) > 0 %}
-                    <div class="text-muted" style="font-size:0.7rem">
-                        {{ proj.giorni }}gg{% if proj.peso %} · {{ proj.peso | round(1) }}kg{% endif %}
+                    <div class="text-muted" style="font-size:0.7rem"{% if proj.fonte %} title="Stima dal peso medio della bolla ({{ proj.fonte }}): vale finché non fai un censimento"{% endif %}>
+                        {% if proj.fonte %}≈ {% endif %}{{ proj.giorni }}gg{% if proj.peso %} · {{ proj.peso | round(1) }}kg{% endif %}
                     </div>
                     {% endif %}
                 </div>

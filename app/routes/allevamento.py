@@ -385,11 +385,31 @@ def spostamenti_annulla(sp_id, azione):
 
 # ── Censimento ─────────────────────────────────────────────────────────────
 
+def _eventi_arrivi(ciclo, al_giorno=None):
+    """(censimenti, entrate, interni) del ciclo per allevamento_curva.arrivi, fino ad al_giorno compreso."""
+    from app.models import Censimento, Spostamento
+    qc = Censimento.query.filter_by(ciclo_id=ciclo.id)
+    qs = Spostamento.query.filter_by(ciclo_id=ciclo.id)
+    if al_giorno:
+        qc, qs = qc.filter(Censimento.data <= al_giorno), qs.filter(Spostamento.data <= al_giorno)
+    censimenti = [(c.data, {b.box_numero: (b.quantita, b.giorni_vita, b.peso_stimato_kg) for b in c.conteggi})
+                  for c in qc.order_by(Censimento.data, Censimento.id)]
+    sposta = qs.order_by(Spostamento.data, Spostamento.id).all()
+    entrate = [(s.data, box, s.peso_medio_kg, capi) for s in sposta if s.tipo == "entrata"
+               for box, capi in ([(r.box_numero, r.capi) for r in s.box_svuotati]
+                                 or [(s.box_destinazione, s.quantita)])]
+    interni = [(s.data, s.box_origine, s.box_destinazione, s.quantita) for s in sposta if s.tipo == "interno"]
+    return censimenti, entrate, interni, sposta
+
+
 def _proiezione_giorni_peso(ciclo, al_giorno=None):
     """Per ogni box, proietta a oggi (o ad al_giorno) i giorni di vita
     dall'ultimo censimento che li riportava, e ricalcola il peso stimato con
     la curva di accrescimento (non riusa il peso salvato allora, che nel
-    frattempo è invecchiato)."""
+    frattempo è invecchiato).
+    3.7.9: un box senza censimento con l'età prende l'età dall'arrivo (peso medio della bolla d'entrata sulla
+    curva + giorni passati; per gli spostati la media dei box di origine), come la pagina della curva:
+    "fonte" dice da dove viene la stima. Il censimento, appena c'è, vale sempre di più."""
     from app.models import Censimento, CensimentoBox
     from app.services.allevamento_scorte import peso_da_giorni
     giorno = al_giorno or date.today()
@@ -403,7 +423,19 @@ def _proiezione_giorni_peso(ciclo, al_giorno=None):
         if cb.box_numero in risultato:
             continue
         giorni = cb.giorni_vita + (giorno - cb.censimento.data).days
-        risultato[cb.box_numero] = {"giorni": giorni, "peso": peso_da_giorni(giorni)}
+        risultato[cb.box_numero] = {"giorni": giorni, "peso": peso_da_giorni(giorni), "fonte": None}
+    from app.services.allevamento_curva import arrivi, ENTRATA, CENSIMENTO
+    from app.services.allevamento_scorte import punti_curva_accrescimento
+    punti = punti_curva_accrescimento()
+    if punti:
+        censimenti, entrate, interni, _ = _eventi_arrivi(ciclo, al_giorno)
+        for box, a in arrivi(censimenti, entrate, interni, punti).items():
+            if box in risultato or a.tipo == CENSIMENTO or a.data > giorno:
+                continue
+            eta = a.eta_al(giorno)
+            risultato[box] = {"giorni": int(round(eta)), "peso": peso_da_giorni(eta),
+                              "fonte": (f"arrivo del {a.data:%d/%m}" if a.tipo == ENTRATA
+                                        else f"spostati il {a.data:%d/%m}")}
     return risultato
 
 
@@ -801,6 +833,9 @@ def spostamenti_new():
         if tipo in ("entrata", "uscita"):
             peso_val = request.form.get("peso_medio_kg", "").strip()
             peso_medio = float(peso_val.replace(",", ".")) if peso_val else None
+        if tipo == "entrata" and not peso_medio:
+            # 3.7.9: età e peso dei box, finché non si fa un censimento, vengono da qui
+            raise ValueError("Inserisci il peso medio della bolla: da lì si ricavano età e peso dei box.")
 
         s = Spostamento(
             ciclo_id=ciclo.id,
@@ -880,6 +915,9 @@ def spostamenti_edit(sp_id):
         if tipo in ("entrata", "uscita"):
             peso_val = request.form.get("peso_medio_kg", "").strip()
             peso_medio = float(peso_val.replace(",", ".")) if peso_val else None
+        if tipo == "entrata" and not peso_medio:
+            # 3.7.9: età e peso dei box, finché non si fa un censimento, vengono da qui
+            raise ValueError("Inserisci il peso medio della bolla: da lì si ricavano età e peso dei box.")
 
         nuova_data = date.fromisoformat(data_str)
         if tipo in ("interno", "uscita") and "usc_box" not in request.form and box_orig and \
@@ -2554,15 +2592,9 @@ def _scarti_curva(ciclo, terne):
     """Censimenti del ciclo contro la curva teorica (età all'arrivo + giorni passati), la riga di oggi
     (ultimo censimento + aggiornamenti, come la stima della pagina Censimento) e i dati del grafico.
     Calcolo in services/allevamento_curva.py."""
-    from app.models import Censimento, Spostamento
     from app.services.allevamento_curva import scarti_censimenti, serie_grafico
     from app.services import soccida_dati
-    censimenti = [(c.data, {b.box_numero: (b.quantita, b.giorni_vita, b.peso_stimato_kg) for b in c.conteggi})
-                  for c in Censimento.query.filter_by(ciclo_id=ciclo.id).order_by(Censimento.data, Censimento.id)]
-    sposta = Spostamento.query.filter_by(ciclo_id=ciclo.id).order_by(Spostamento.data, Spostamento.id).all()
-    entrate = [(s.data, box, s.peso_medio_kg) for s in sposta if s.tipo == "entrata"
-               for box in ([r.box_numero for r in s.box_svuotati] or [s.box_destinazione])]
-    interni = [(s.data, s.box_origine, s.box_destinazione, s.quantita) for s in sposta if s.tipo == "interno"]
+    censimenti, entrate, interni, sposta = _eventi_arrivi(ciclo)
     uscite = [(s.data, s.peso_medio_kg, {r.box_numero: r.capi for r in s.box_svuotati} or {s.box_origine: s.quantita})
               for s in sposta if s.tipo == "uscita" and s.categoria_uscita == "fine_ciclo"]
     oggi = date.today()

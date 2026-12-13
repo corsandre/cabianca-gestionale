@@ -178,9 +178,18 @@ class Arrivo:
 
 
 def arrivi(censimenti, entrate, interni, punti):
-    """{box: Arrivo}. censimenti: [(data, {box: (capi, età, …)})]; entrate: [(data, box, peso medio kg)];
-    interni: [(data, box di origine, box di destinazione, capi)]."""
-    eventi = ([(d, 0, ("e", box, peso)) for d, box, peso in entrate]
+    """{box: Arrivo}. censimenti: [(data, {box: (capi, età, …)})]; entrate: [(data, box, peso medio kg[, capi])];
+    interni: [(data, box di origine, box di destinazione, capi)].
+    3.7.9: più camion nello stesso box e nello stesso giorno (11/12, box 51) danno l'età media pesata sui capi."""
+    pesate = {}                                     # {(data, box): (somma età × capi, capi)}
+    for e in entrate:
+        d, box, peso = e[:3]
+        if box is None or not peso:
+            continue
+        capi = (e[3] if len(e) > 3 else None) or 1
+        somma, n = pesate.get((d, box), (0.0, 0))
+        pesate[(d, box)] = (somma + capi * eta_da_peso(punti, peso), n + capi)
+    eventi = ([(d, 0, ("e", box, somma / n)) for (d, box), (somma, n) in pesate.items()]
               + [(d, 1, ("i", o, b, n)) for d, o, b, n in interni]
               + [(d, 2, ("c", cont)) for d, cont in censimenti])
     out, in_attesa, giorno_attesa = {}, {}, None
@@ -195,9 +204,9 @@ def arrivi(censimenti, entrate, interni, punti):
         if in_attesa and (d != giorno_attesa or ordine != 1):
             chiudi_spostamenti()
         if ev[0] == "e":
-            _, box, peso = ev
-            if box is not None and peso and box not in out:
-                out[box] = Arrivo(d, eta_da_peso(punti, peso), ENTRATA)
+            _, box, eta = ev
+            if box not in out:
+                out[box] = Arrivo(d, eta, ENTRATA)
         elif ev[0] == "i":
             _, o, b, n = ev
             if b is not None and b not in out and o in out and n:
