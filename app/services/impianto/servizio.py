@@ -447,14 +447,16 @@ class Servizio:
                 continue
             dove = f" ({html.escape(ciclo.nome)})" if ciclo.in_avvio else ""
             testi = []
-            for d, pasto, linea, v in recuperate:
+            for d, pasto, linea, v, altri in recuperate:
                 if not any(v.values()):
                     testo = (f"♻️ <b>Linea {linea}</b> del pasto {pasto} del {d:%d/%m}{dove}: secondo i consumi per box "
                              f"del PC non ha mangiato (linea saltata) – registrata a 0 nel gestionale.")
                 else:
                     testo = (f"♻️ <b>Linea {linea}</b> del pasto {pasto} del {d:%d/%m}{dove} recuperata dai consumi per box "
                              f"del PC: farina {_q(v['farina'])} · siero {_q(v['siero'])} · acqua {_q(v['acqua'])} – "
-                             f"registrata nel gestionale.")
+                             f"registrata nel gestionale."
+                             + (f" Consumo diviso con il pasto {', '.join(altri)} in proporzione alle stime: "
+                                f"il totale è esatto, la divisione tra i pasti è approssimata." if altri else ""))
                 self._salva_evento("linea_recuperata", adesso, testo, None, linea)
                 testi.append(testo)
             if len(testi) > 3:      # tante in una volta (es. il primo giro dopo l'aggiornamento): un messaggio solo

@@ -657,8 +657,11 @@ scritto niente e non resta nessun file (la fotografia viaggia compressa sulla co
   gialla e viene **recuperata dai consumi per box** che EM2000 salva in `STORICI/CONSUM/CONS-GIO.CSV` (a mezzanotte e
   quando l'operatore apre le giacenze; ogni fotografia è il consumo dalla precedente): consumo dei box della linea
   meno gli altri pasti della linea nello stesso intervallo, corretto con il rapporto consumo/dosato misurato sulle
-  altre linee (~0,99: residui in vasca e tubi). Solo in automatico, ultimi 3 giorni, un solo pasto mancante per linea
-  e intervallo, nessun pasto a cavallo di una fotografia e un risultato simile a un pasto vero; messaggio ♻️ nel gruppo.
+  altre linee (~0,99: residui in vasca e tubi). Solo in automatico, ultimi 3 giorni, nessun pasto a cavallo di una
+  fotografia e un risultato simile a un pasto vero; messaggio ♻️ nel gruppo. Dalla 3.7.6, se nello stesso intervallo
+  mancano più pasti della linea (collegamento caduto per mezza giornata) il consumo si divide tra loro in proporzione
+  alle stime: il totale, e quindi la giacenza, è esatto, la divisione tra i pasti approssimata. Un pasto letto a cavallo
+  di una fotografia si conta tutto da una parte se dall'altra la linea non ha mangiato (o ha mangiato proprio quello).
 - *Sostituto del siero* (`COMPOSOST.DB`, finestra «Sostituzione mangimi» di EM2000): quando il siero manca il PC lo
   sostituisce con acqua + una % di farina in peso (es. 95% + 5%). Se quella farina è più di mezzo punto lontana dal
   Brix del siero, avviso al cambio (e nel riepilogo del mattino), perché senza siero i suini ricevono meno (o più)

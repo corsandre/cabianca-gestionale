@@ -10,9 +10,14 @@ ogni fotografia è il consumo dalla precedente. Per una linea:
 
 Regole, per non scrivere mai un dato sbagliato:
 - solo in modalità automatica, solo pasti già avvenuti degli ultimi GIORNI_RECUPERO giorni;
-- in un intervallo, per una linea, deve mancare UN solo pasto (con due non si sa come dividere);
+- 3.7.6: se in un intervallo mancano PIÙ pasti della stessa linea (12/12: collegamento caduto, pasti 2 e 3
+  delle linee 1 e 3 tra la fotografia delle 8:17 e mezzanotte) il consumo che resta si divide tra loro in
+  proporzione alle stime gialle: la divisione tra i pasti è approssimata, il totale (e quindi la giacenza) no.
+  Prima non si scriveva niente e il mangime restava contato solo con la stima;
 - nessun pasto della linea a cavallo di una fotografia: il pasto deve iniziare dopo la fotografia
-  precedente e finire prima di quella che chiude l'intervallo (DURATA_PASTO_MIN di margine);
+  precedente e finire prima di quella che chiude l'intervallo (DURATA_PASTO_MIN di margine). 3.7.6: un pasto
+  LETTO a cavallo va tutto da una parte quando l'intervallo vicino, per quella linea, ha consumato ~0 oltre ai
+  suoi pasti (pasto venuto dopo la fotografia: 12/12, linea 3 alle 8:20 e fotografia alle 8:17) o ~quel pasto;
 - i consumi per box del PC sono un po' più bassi di quanto dosato (25/10: −1,3% e −0,7%: residui nella
   vasca e nei tubi): si correggono con il rapporto misurato sulle altre linee dello stesso intervallo,
   che hanno tutti i pasti registrati; se non ce ne sono si usa FATTORE_RISERVA;
@@ -37,7 +42,13 @@ GIORNI_RECUPERO = 3
 DURATA_PASTO_MIN = 80          # un pasto intero dura ~60-70 minuti
 FATTORE_RISERVA = 0.99         # consumo dei box / dosato, se non si può misurare
 SOGLIA_SALTATA_Q = 0.5         # sotto questo totale (acqua + farina + siero) la linea mancante non ha mangiato
+TOLLERANZA_CAVALLO = 0.10      # pasto a cavallo «tutto dall'altra parte» se là resta il pasto ±10%
 COMPONENTI_PC = {1: "acqua", 2: "farina", 3: "farina", 4: "farina", 5: "siero"}
+CAMPI = {"farina": "mangime_qli", "siero": "siero_qli", "acqua": "acqua_qli"}
+
+
+def _totale(u):
+    return (u.mangime_qli or 0) + (u.siero_qli or 0) + (u.acqua_qli or 0)
 
 
 def _linee_del_giorno(ciclo, giorno):
@@ -122,9 +133,9 @@ def _intervalli(righe, box_validi=None):
 
 
 def _pasti_nell_intervallo(inizio, fine, linea, righe_uso):
-    """(pasti dentro l'intervallo, True se un pasto della linea è a cavallo di un estremo)."""
+    """(pasti dentro l'intervallo, [(pasto registrato della linea a cavallo, "inizio" | "fine")])."""
     from app.services.allevamento_scorte import _datetime_pasto
-    dentro, a_cavallo = [], False
+    dentro, a_cavallo = [], []
     margine = timedelta(minutes=DURATA_PASTO_MIN)
     giorni = {inizio.date() - timedelta(days=1) + timedelta(days=i) for i in range((fine - inizio).days + 3)}
     for d in sorted(giorni):
@@ -132,14 +143,79 @@ def _pasti_nell_intervallo(inizio, fine, linea, righe_uso):
             t = _datetime_pasto(d, pasto)
             if inizio <= t and t + margine <= fine:
                 dentro.append((d, pasto))
-            elif (inizio - margine < t < inizio) or (fine - margine < t <= fine):
-                if (d, pasto, linea) in righe_uso:
-                    a_cavallo = True
+            elif (d, pasto, linea) in righe_uso:
+                if inizio - margine < t < inizio:
+                    a_cavallo.append(((d, pasto), "inizio"))
+                elif fine - margine < t <= fine:
+                    a_cavallo.append(((d, pasto), "fine"))
     return dentro, a_cavallo
 
 
+def _letto(righe_uso, d, pasto, linea):
+    u = righe_uso.get((d, pasto, linea))
+    return u is not None and not u.stimato
+
+
+def _pasti_da_contare(intervalli, k, linea, righe_uso):
+    """Pasti della linea il cui consumo è nell'intervallo k, None se non si può dire (pasto a cavallo).
+    Un pasto letto a cavallo di una fotografia si conta tutto qui se nell'intervallo vicino la linea non ha
+    consumato niente oltre ai suoi pasti, tutto di là se là resta proprio quel pasto; altrimenti è diviso."""
+    def resto(j, escluso):
+        """Consumo della linea nell'intervallo j meno i suoi pasti letti; None se non si sa."""
+        if not 0 <= j < len(intervalli):
+            return None
+        dentro, a_cavallo = _pasti_nell_intervallo(intervalli[j][0], intervalli[j][1], linea, righe_uso)
+        if any(p != escluso for p, _ in a_cavallo) or not all(_letto(righe_uso, d, p, linea) for d, p in dentro):
+            return None
+        consumo = sum(intervalli[j][2].get(linea, {}).values())
+        return consumo - FATTORE_RISERVA * sum(_totale(righe_uso[(d, p, linea)]) for d, p in dentro)
+
+    inizio, fine, _ = intervalli[k]
+    dentro, a_cavallo = _pasti_nell_intervallo(inizio, fine, linea, righe_uso)
+    pasti = list(dentro)
+    for (d, p), lato in a_cavallo:
+        if not _letto(righe_uso, d, p, linea):
+            return None
+        r = resto(k - 1 if lato == "inizio" else k + 1, (d, p))
+        if r is None:
+            return None
+        tot = _totale(righe_uso[(d, p, linea)])
+        if r < SOGLIA_SALTATA_Q:
+            pasti.append((d, p))            # dall'altra parte non c'è: è tutto in questo intervallo
+        elif abs(r - tot * FATTORE_RISERVA) > max(SOGLIA_SALTATA_Q, TOLLERANZA_CAVALLO * tot):
+            return None                     # diviso tra le due fotografie: non si sa quanto è qui
+    return sorted(pasti)
+
+
+def _riferimento(righe_uso, linea, d, pasto):
+    """Totale del pasto letto (non a 0) della linea più vicino a (d, pasto); None se non ce n'è."""
+    letti = [u for (_, _, l), u in righe_uso.items() if l == linea and not u.stimato and _totale(u) > 0]
+    if not letti:
+        return None
+    return _totale(min(letti, key=lambda u: abs((u.data - d).days * 3 + u.pasto - pasto)))
+
+
+def _dividi(resto, mancano, linea, righe_uso, riferimento):
+    """Divide il resto {comp: q} tra i pasti mancanti in proporzione alle loro stime (o al riferimento):
+    [{comp: q}] con la somma uguale al resto."""
+    pesi = []
+    for d, p in mancano:
+        u = righe_uso.get((d, p, linea))
+        pesi.append((_totale(u) if u is not None else 0) or riferimento or 1)
+    somma = sum(pesi)
+    parti = [{} for _ in mancano]
+    for comp, q in resto.items():
+        dato = 0.0
+        for i, w in enumerate(pesi):
+            v = round(q - dato, 2) if i == len(pesi) - 1 else round(q * w / somma, 2)
+            parti[i][comp] = max(0.0, v)
+            dato += v
+    return parti
+
+
 def recupera(lettore, ciclo, oggi=None, adesso=None):
-    """Recupera le linee mancanti che si possono ricavare. Restituisce [(data, pasto, linea, valori)]."""
+    """Recupera le linee mancanti che si possono ricavare.
+    Restituisce [(data, pasto, linea, valori, [altri pasti con cui è diviso il consumo, es. "3 del 12/12"])]."""
     from app.models import UsoPasto
     from app.services.allevamento_pasti import registra_pasto, dopo_modifica_carichi_siero
     from .registrazione import normalizza_siero
@@ -157,60 +233,66 @@ def recupera(lettore, ciclo, oggi=None, adesso=None):
     righe_uso = {(u.data, u.pasto, u.linea): u for u in UsoPasto.query.filter(
         UsoPasto.ciclo_id == ciclo.id, UsoPasto.data >= dal - timedelta(days=1)).all()}
     recuperate = []
-    for inizio, fine, consumi in intervalli:
+    for k, (inizio, fine, consumi) in enumerate(intervalli):
         # rapporto consumo dei box / dosato, dalle linee con tutti i pasti dell'intervallo registrati
         fattori, da_fare = [], []
         for linea in (1, 2, 3):
-            pasti, a_cavallo = _pasti_nell_intervallo(inizio, fine, linea, righe_uso)
-            if a_cavallo or not pasti:
+            pasti = _pasti_da_contare(intervalli, k, linea, righe_uso)
+            if not pasti:
                 continue
             mancano = [p for p in pasti if (p[0], p[1], linea) in mancanti]
             if linea not in consumi and not mancano:
                 continue        # nessun box della linea ha mangiato: serve solo se c'è una linea da recuperare (a 0)
-            noti = [righe_uso[(d, p, linea)] for d, p in pasti
-                    if (d, p, linea) in righe_uso and not righe_uso[(d, p, linea)].stimato]
-            dosato = sum((u.mangime_qli or 0) + (u.siero_qli or 0) + (u.acqua_qli or 0) for u in noti)
+            noti = [righe_uso[(d, p, linea)] for d, p in pasti if _letto(righe_uso, d, p, linea)]
+            dosato = sum(_totale(u) for u in noti)
             box = sum(consumi.get(linea, {}).values())
             if not mancano and dosato > 0 and len(noti) == len(pasti):
                 fattori.append(box / dosato)
-            elif len(mancano) == 1 and len(noti) == len(pasti) - 1:
-                da_fare.append((linea, mancano[0], noti))
+            elif mancano and len(noti) == len(pasti) - len(mancano):
+                da_fare.append((linea, mancano, noti))
         fattore = sum(fattori) / len(fattori) if fattori else FATTORE_RISERVA
         if not 0.9 <= fattore <= 1.05:
             log.info("recupero: rapporto box/dosato %.3f fuori misura (%s-%s), uso %.2f", fattore, inizio, fine,
                      FATTORE_RISERVA)
             fattore = FATTORE_RISERVA
-        for linea, (d, pasto), noti in da_fare:
+        for linea, mancano, noti in da_fare:
             c = consumi.get(linea, {})
-            valori = {
-                "farina": round(c.get("farina", 0) / fattore - sum(u.mangime_qli or 0 for u in noti), 2),
-                "siero": round(c.get("siero", 0) / fattore - sum(u.siero_qli or 0 for u in noti), 2),
-                "acqua": round(c.get("acqua", 0) / fattore - sum(u.acqua_qli or 0 for u in noti), 2),
-            }
-            if valori["farina"] < -0.2 or valori["acqua"] < -0.2 or valori["siero"] < -0.2:
-                log.info("recupero: linea %s pasto %s del %s negativa %s, saltata", linea, pasto, d, valori)
+            resto = {comp: round(c.get(comp, 0) / fattore - sum(getattr(u, CAMPI[comp]) or 0 for u in noti), 2)
+                     for comp in ("farina", "siero", "acqua")}
+            nomi = " e ".join(f"{p} del {d:%d/%m}" for d, p in mancano)
+            if min(resto.values()) < -0.2:
+                log.info("recupero: linea %s pasti %s negativi %s, saltati", linea, nomi, resto)
                 continue
-            valori = {k: max(0.0, v) for k, v in valori.items()}
-            saltata = sum(valori.values()) < SOGLIA_SALTATA_Q
+            resto = {comp: max(0.0, v) for comp, v in resto.items()}
+            totale = sum(resto.values())
+            saltata = totale < SOGLIA_SALTATA_Q
+            d0, p0 = mancano[0]
+            riferimento = _riferimento(righe_uso, linea, d0, p0)
+            if not saltata and riferimento and not 0.5 * riferimento <= totale <= 1.5 * riferimento * len(mancano):
+                log.info("recupero: linea %s pasti %s fuori misura (%.2f q contro %.2f q per pasto), saltati",
+                         linea, nomi, totale, riferimento)
+                continue
             if saltata:
-                valori = {"farina": 0.0, "siero": 0.0, "acqua": 0.0}
-            valori = normalizza_siero(valori)
-            totale = sum(valori.values())
-            vicino = min(noti, key=lambda u: abs((u.data - d).days * 3 + u.pasto - pasto)) if noti else None
-            riferimento = ((vicino.mangime_qli or 0) + (vicino.siero_qli or 0) + (vicino.acqua_qli or 0)) if vicino else None
-            if not saltata and riferimento and not 0.5 * riferimento <= totale <= 1.5 * riferimento:
-                log.info("recupero: linea %s pasto %s del %s fuori misura (%.2f q contro %.2f q), saltata",
-                         linea, pasto, d, totale, riferimento)
-                continue
-            riga = registra_pasto(ciclo_id=ciclo.id, data=d, pasto=pasto, linea=linea, mangime_qli=valori["farina"],
-                                  siero_qli=valori["siero"], acqua_qli=valori["acqua"], rifornisci=not saltata)
-            riga.fonte = "impianto"
-            riga.note = (f"Recuperata dai consumi per box del PC ({inizio:%d/%m %H:%M} → {fine:%d/%m %H:%M}, "
-                         f"meno gli altri pasti della linea; consumi dei box / dosato {fattore:.3f}): "
-                         + ("i box non hanno mangiato, linea saltata" if saltata else "linea non letta dallo schermo"))
-            righe_uso[(d, pasto, linea)] = riga
-            mancanti.discard((d, pasto, linea))
-            recuperate.append((d, pasto, linea, valori))
+                parti = [{"farina": 0.0, "siero": 0.0, "acqua": 0.0} for _ in mancano]
+            else:
+                parti = _dividi(resto, mancano, linea, righe_uso, riferimento)
+            for (d, pasto), valori in zip(mancano, parti):
+                valori = normalizza_siero(valori)
+                riga = registra_pasto(ciclo_id=ciclo.id, data=d, pasto=pasto, linea=linea,
+                                      mangime_qli=valori["farina"], siero_qli=valori["siero"],
+                                      acqua_qli=valori["acqua"], rifornisci=not saltata)
+                riga.fonte = "impianto"
+                altri = [f"{p} del {g:%d/%m}" for g, p in mancano if (g, p) != (d, pasto)]
+                riga.note = (f"Recuperata dai consumi per box del PC ({inizio:%d/%m %H:%M} → {fine:%d/%m %H:%M}, "
+                             f"meno gli altri pasti della linea; consumi dei box / dosato {fattore:.3f}): "
+                             + ("i box non hanno mangiato, linea saltata" if saltata
+                                else "linea non letta dallo schermo")
+                             + (f"; consumo diviso con il pasto {', '.join(altri)} in proporzione alle stime "
+                                f"(il totale è esatto, la divisione tra i pasti è approssimata)"
+                                if altri and not saltata else ""))
+                righe_uso[(d, pasto, linea)] = riga
+                mancanti.discard((d, pasto, linea))
+                recuperate.append((d, pasto, linea, valori, altri))
     if recuperate:
         db.session.commit()
         dopo_modifica_carichi_siero()
