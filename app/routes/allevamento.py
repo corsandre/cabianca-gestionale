@@ -2799,9 +2799,12 @@ def controlli_chiusura(ciclo):
     capi = sum(_live_count(ciclo).values())
     if capi:
         avvisi.append(f"Secondo il gestionale ci sono ancora {capi} capi.")
+    # 3.7.8: come la Soccida (Carico.riscontrato): capi riscontrati e peso morto, solo per i grassi. La data del
+    # riscontro è facoltativa (13/12: camion 69-71 riscontrati senza data, segnati per errore come mancanti)
     senza = Spostamento.query.filter(Spostamento.ciclo_id == ciclo.id, Spostamento.tipo == "uscita",
-                                     Spostamento.categoria_uscita.in_(("fine_ciclo", "scarto_sottopeso")),
-                                     Spostamento.riscontro_data.is_(None)).count()
+                                     Spostamento.categoria_uscita == "fine_ciclo",
+                                     db.or_(Spostamento.capi_riscontrati.is_(None),
+                                            Spostamento.peso_morto_kg.is_(None))).count()
     if senza:
         avvisi.append(f"{senza} carichi senza il riscontro del macello.")
     aperti = [t for t in Trattamento.query.filter_by(ciclo_id=ciclo.id).all() if not stato_trattamento(t).get("completo")]
