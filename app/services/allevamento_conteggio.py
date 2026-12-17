@@ -44,6 +44,24 @@ POSTI_PER_CAP = {cap: sum(POSTI_PER_BOX_STANDARD[b] for b in boxes) for cap, box
 BOX = range(1, 55)
 
 
+def eventi_arrivi(ciclo, al_giorno=None):
+    """(censimenti, entrate, interni, spostamenti) del ciclo per allevamento_curva.arrivi, fino ad al_giorno
+    compreso. Spostato qui dalle route nella 3.7.10, perché lo usa anche l'Analisi."""
+    from app.models import Censimento, Spostamento
+    qc = Censimento.query.filter_by(ciclo_id=ciclo.id)
+    qs = Spostamento.query.filter_by(ciclo_id=ciclo.id)
+    if al_giorno:
+        qc, qs = qc.filter(Censimento.data <= al_giorno), qs.filter(Spostamento.data <= al_giorno)
+    censimenti = [(c.data, {b.box_numero: (b.quantita, b.giorni_vita, b.peso_stimato_kg) for b in c.conteggi})
+                  for c in qc.order_by(Censimento.data, Censimento.id)]
+    sposta = qs.order_by(Spostamento.data, Spostamento.id).all()
+    entrate = [(s.data, box, s.peso_medio_kg, capi) for s in sposta if s.tipo == "entrata"
+               for box, capi in ([(r.box_numero, r.capi) for r in s.box_svuotati]
+                                 or [(s.box_destinazione, s.quantita)])]
+    interni = [(s.data, s.box_origine, s.box_destinazione, s.quantita) for s in sposta if s.tipo == "interno"]
+    return censimenti, entrate, interni, sposta
+
+
 def ciclo_attivo():
     from app.models import Ciclo
     return Ciclo.query.filter_by(attivo=True).order_by(Ciclo.data_inizio.desc()).first()

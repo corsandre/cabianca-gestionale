@@ -309,7 +309,7 @@
     }
     return r;
   });
-  // giorni utili per l'alimentazione: con capi (dal primo censimento) e completi (fino a ieri)
+  // giorni utili per l'alimentazione: con capi (dalle prime entrate) e completi (fino a ieri)
   const IERI = addDays(OGGI, -1);
   const giorniAlim = giorni.filter(g => sum(LINEE.map(l => g.L[l].capi)) > 0 && g.data <= IERI && LINEE.some(l => g.L[l].npasti));
 
@@ -353,7 +353,7 @@
   const NOMI_USCITA = { fine_ciclo: "fine ciclo", scarto_sottopeso: "scarti/sottopeso", agriturismo: "macellati Ca Bianca agriturismo", venduti_agriturismo: "venduti Ca Bianca agriturismo" };
   const nomeUscita = c => NOMI_USCITA[c] || "altre uscite";
   const perData = Object.fromEntries(giorni.map(g => [g.data, g]));
-  // capi alla fine del giorno d (0 prima del primo censimento)
+  // capi alla fine del giorno d (0 prima delle prime entrate)
   const capiAl = (d, L) => perData[d] ? agg(perData[d], L).capi : 0;
   const entrateFiltrate = () => RAW.entrate.map(e => Object.assign({}, e, { n: state.linea === "tutte" ? e.n : (e.L[state.linea] || 0) })).filter(e => e.n > 0);
   const usciteFiltrate = () => RAW.uscite.filter(u => state.linea === "tutte" || u.linea === Number(state.linea));
@@ -792,7 +792,7 @@
         row.appendChild(el("span", { class: "meta" }, `${nf(o.ssCapo, 2)} kg s.s. su ${nf(o.peso, 0)} kg di peso medio · ${nf(o.capi)} capi`));
         pv.appendChild(row);
       }
-      pv.appendChild(el("div", { class: "foot" }, `Giorno ${lungo(ultimo.data)}. Il peso viene dall'età media dell'ultimo censimento proiettata a quel giorno.`));
+      pv.appendChild(el("div", { class: "foot" }, `Giorno ${lungo(ultimo.data)}. Il peso viene dall'età media dell'ultimo censimento proiettata a quel giorno (per i box non ancora censiti, dall'arrivo).`));
     }
 
     // 2. composizione farina / siero (barre impilate)

@@ -94,28 +94,46 @@ def dati_analisi(ciclo):
             "brix": p.perc_ss_siero_rif, "stimato": bool(p.stimato),
         })
 
-    # prima dei censimenti non ci sono capi, quindi niente dati per capo: si parte dal primo
-    inizio = censimenti[0].data if censimenti else ciclo.data_inizio
+    # 3.7.10: si parte dall'inizio del ciclo (o dal primo pasto, se prima), non più dal primo censimento: dalla
+    # 3.7.1 i capi si contano già dalle entrate e dalla 3.7.9 l'età dei box senza censimento si stima
+    # dall'arrivo (peso medio della bolla sulla curva), come nella pagina Censimento
+    from app.services.allevamento_conteggio import eventi_arrivi
+    from app.services.allevamento_curva import arrivi, CENSIMENTO
+    from app.services.allevamento_scorte import punti_curva_accrescimento
+    punti = punti_curva_accrescimento()
+    arr = {}
+    if punti:
+        arr = {box: a for box, a in arrivi(*eventi_arrivi(ciclo)[:3], punti).items() if a.tipo != CENSIMENTO}
+
+    inizio = min([ciclo.data_inizio, *pasti_per_giorno] + ([censimenti[0].data] if censimenti else []))
     giorni = []
     d = inizio
     while d <= oggi:
         capi = {l: 0 for l in (1, 2, 3)}
-        for box, n in _live_count(ciclo, al_giorno=d).items():
+        presenti = _live_count(ciclo, al_giorno=d)
+        for box, n in presenti.items():
             if box in LINEA_PER_BOX:
                 capi[LINEA_PER_BOX[box]] += n
 
-        # età media per linea: dall'ultimo censimento fino a d, proiettata a d
-        eta = {}
+        # età media per linea: dall'ultimo censimento fino a d, proiettata a d; i box che quel censimento
+        # non ha (o non c'è ancora un censimento) prendono l'età dall'arrivo, pesata sui capi presenti
+        somma = {l: [0, 0] for l in (1, 2, 3)}
+        censiti = set()
         ultimi = [c for c in censimenti if c.data <= d]
         if ultimi:
             u = ultimi[-1]
-            somma = {l: [0, 0] for l in (1, 2, 3)}
             for cb in conteggi[u.id]:
                 l = LINEA_PER_BOX.get(cb.box_numero)
                 if l and cb.giorni_vita is not None and cb.quantita:
                     somma[l][0] += (cb.giorni_vita + (d - u.data).days) * cb.quantita
                     somma[l][1] += cb.quantita
-            eta = {l: round(s / n, 1) for l, (s, n) in somma.items() if n}
+                    censiti.add(cb.box_numero)
+        for box, n in presenti.items():
+            l, a = LINEA_PER_BOX.get(box), arr.get(box)
+            if l and n > 0 and box not in censiti and a and a.data <= d:
+                somma[l][0] += a.eta_al(d) * n
+                somma[l][1] += n
+        eta = {l: round(s / n, 1) for l, (s, n) in somma.items() if n}
         peso = {}
         for l, e in eta.items():
             p = peso_da_giorni(e)
