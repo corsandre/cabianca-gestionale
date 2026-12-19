@@ -18,7 +18,10 @@ Da dove arriva ogni dato
 - Carichi al macello: spostamenti di tipo uscita, categorie fine ciclo e scarti.
 - Capi presenti: conteggio per box (censimento ± morti e spostamenti) meno i
   suini di Fattoria Ca' Bianca ancora in stalla.
-- Età media: ultimo censimento + giorni passati. Curva: curva di accrescimento.
+- Età media: ultimo censimento + giorni passati. Curva: curva di accrescimento, con la
+  razione (kg di s.s. al giorno per capo, la stessa del PC) per il mangime e il siero futuri.
+- Siero futuro (3.8.0): prezzo medio delle fatture del ciclo precedente; sostanza secca media
+  delle consegne; sostituzione media e carico di scarti di partenza dal ciclo precedente.
 - Contratto, scenario, anticipi: tabelle soccida_* (Impostazioni › Soccida).
 """
 from datetime import date, timedelta
@@ -61,6 +64,8 @@ def parametri(ciclo, crea=True):
     else:
         righe = list(S.TABELLA_RAPPORTO)
     par.ultimo_giorno_pagato_prec = par.ultimo_giorno_pagato_prec or ciclo.data_inizio - timedelta(days=1)
+    for campo, valore in valori_di_partenza(ciclo).items():
+        setattr(par, campo, valore)
     par.primo_carico = ciclo.data_inizio + timedelta(days=GIORNI_AL_PRIMO_CARICO)
     par.ultimo_carico = ciclo.data_inizio + timedelta(days=GIORNI_ALL_ULTIMO_CARICO)
     db.session.add(par)
@@ -84,14 +89,74 @@ def contratto(ciclo, par):
 
 
 def scenario(par, carichi=()):
-    """Lo scenario standard salvato. La resa prevista diventa quella vera appena c'è un riscontro."""
+    """Lo scenario standard salvato. La resa prevista diventa quella vera appena c'è un riscontro.
+    Siero e scarti non ancora scelti prendono i valori di partenza dal ciclo precedente."""
     reale = S.resa_media(carichi)
+    part = valori_di_partenza(par.ciclo) if None in (par.siero_sost_perc, par.scarti_capi, par.scarti_peso_kg, par.scarti_data) else {}
     return S.Scenario(
         primo_carico=par.primo_carico, ultimo_carico=par.ultimo_carico, date_confermate=bool(par.date_confermate),
         peso_extra_kg=par.peso_extra_kg, resa_perc=round(reale * 100, 2) if reale else par.resa_perc,
         morti_giorno=par.morti_giorno, premi_perc=par.premi_perc, premio_extra_perc=par.premio_extra_perc,
         capi_carico=par.capi_carico, carichi_giorno=par.carichi_giorno,
+        siero_sost_perc=par.siero_sost_perc if par.siero_sost_perc is not None else part["siero_sost_perc"],
+        scarti_capi=par.scarti_capi if par.scarti_capi is not None else part["scarti_capi"],
+        scarti_peso_kg=par.scarti_peso_kg if par.scarti_peso_kg is not None else part["scarti_peso_kg"],
+        scarti_data=par.scarti_data if par.scarti_data is not None else part["scarti_data"],
     )
+
+
+# ── Valori di partenza dal ciclo precedente (3.8.0) ─────────────────────────
+
+SIERO_SS_PARTENZA = 6.0          # % di sostanza secca del siero se non c'è nessuna consegna con il dato
+SCARTI_PESO_PARTENZA = 80.0      # kg di peso vivo del carico di scarti
+SCARTI_GIORNI_PARTENZA = 90      # giorni dall'inizio del ciclo al carico di scarti, se il ciclo prima non ne ha
+
+
+def ciclo_precedente(ciclo):
+    return Ciclo.query.filter(Ciclo.data_inizio < ciclo.data_inizio).order_by(Ciclo.data_inizio.desc()).first()
+
+
+def sostituzione_media_cucina(ciclo):
+    """Sostituzione media della s.s. con il siero (%) nei pasti del ciclo: s.s. del siero / (mangime + s.s. del
+    siero), con la % di s.s. registrata su ogni pasto (o quella di partenza). None se il ciclo non ha pasti."""
+    r = db.session.query(
+        db.func.sum(UsoPasto.mangime_qli),
+        db.func.sum(UsoPasto.siero_qli * db.func.coalesce(UsoPasto.perc_ss_siero_rif, SIERO_SS_PARTENZA) / 100.0),
+    ).filter(UsoPasto.ciclo_id == ciclo.id).one()
+    mangime, ss_siero = r[0] or 0.0, r[1] or 0.0
+    return ss_siero / (mangime + ss_siero) * 100 if mangime + ss_siero > 0 else None
+
+
+def siero_ss_media(ciclo):
+    """% di sostanza secca media (pesata sulle quantità) delle consegne di siero del ciclo che hanno il dato."""
+    r = db.session.query(db.func.sum(ConsegnaSiero.quantita_qli * ConsegnaSiero.perc_sostanza_secca),
+                         db.func.sum(ConsegnaSiero.quantita_qli)).filter(
+        ConsegnaSiero.ciclo_id == ciclo.id, ConsegnaSiero.perc_sostanza_secca.isnot(None)).one()
+    return r[0] / r[1] if r[1] else None
+
+
+def siero_prezzo_medio_t(ciclo):
+    """€/t medio del siero di un ciclo: totale delle sue fatture / tonnellate consegnate. None se non si può."""
+    par = parametri(ciclo, crea=False)
+    if not par:
+        return None
+    eur = sum(_importo(f) for f in fatture_siero(ciclo, par))
+    t = (db.session.query(db.func.sum(ConsegnaSiero.quantita_qli)).filter_by(ciclo_id=ciclo.id).scalar() or 0) / 10
+    return eur / t if eur > 0 and t > 0 else None
+
+
+def valori_di_partenza(ciclo):
+    """Sostituzione media del siero e carico di scarti come nel ciclo precedente, per i parametri non ancora scelti."""
+    prec = ciclo_precedente(ciclo) if ciclo else None
+    sost = sostituzione_media_cucina(prec) if prec else None
+    scarti = [s for s in uscite(prec) if s.categoria_uscita == "scarto_sottopeso"] if prec else []
+    giorni = (scarti[0].data - prec.data_inizio).days if scarti else SCARTI_GIORNI_PARTENZA
+    return {
+        "siero_sost_perc": round(sost, 1) if sost is not None else 0.0,
+        "scarti_capi": sum(s.quantita for s in scarti),
+        "scarti_peso_kg": SCARTI_PESO_PARTENZA,
+        "scarti_data": ciclo.data_inizio + timedelta(days=giorni) if ciclo else None,
+    }
 
 
 # ── Mangime ─────────────────────────────────────────────────────────────────
@@ -184,8 +249,18 @@ def siero(ciclo, par, oggi):
         prezzo = _importo(ultima) / t_mese if t_mese else 0.0
     dal = oggi - timedelta(days=GIORNI_MEDIA)
     recenti = sum(c.quantita_qli for c in consegne.filter(ConsegnaSiero.data >= dal, ConsegnaSiero.data < oggi).all()) / 10
+    # 3.8.0: per il siero futuro. Sostanza secca: media del ciclo, o del precedente, o quella di partenza.
+    # Prezzo: sempre la media delle fatture del ciclo precedente (scelta di Andrea, 19/12/2026).
+    prec = ciclo_precedente(ciclo)
+    ss_ciclo = siero_ss_media(ciclo)
+    ss_prec = siero_ss_media(prec) if prec and ss_ciclo is None else None
+    prezzo_medio = siero_prezzo_medio_t(prec) if prec else None
     return {"fatture": fatture, "fatturato_eur": fatturato, "ultima": ultima, "da_fatturare_t": da_fatturare_t,
-            "prezzo_t": prezzo, "giorno_t": recenti / GIORNI_MEDIA}
+            "prezzo_t": prezzo, "giorno_t": recenti / GIORNI_MEDIA,
+            "consegnato_t": sum(c.quantita_qli for c in consegne.all()) / 10,
+            "ss_perc": ss_ciclo or ss_prec or SIERO_SS_PARTENZA,
+            "ss_fonte": "consegne del ciclo" if ss_ciclo else "consegne del ciclo precedente" if ss_prec else "valore di partenza",
+            "prezzo_medio_t": prezzo_medio, "ciclo_prec": prec}
 
 
 # ── Animali ─────────────────────────────────────────────────────────────────
@@ -235,6 +310,14 @@ def curva():
     return tuple((c.eta_giorni, c.peso_kg) for c in CurvaAccrescimento.query.order_by(CurvaAccrescimento.eta_giorni))
 
 
+def curva_razione():
+    """Razione della curva [(età, kg di s.s. al giorno per capo)]: vuota se manca su qualche punto."""
+    punti = CurvaAccrescimento.query.order_by(CurvaAccrescimento.eta_giorni).all()
+    if not punti or any(c.razione_kg_giorno is None for c in punti):
+        return ()
+    return tuple((c.eta_giorni, c.razione_kg_giorno) for c in punti)
+
+
 # ── Anticipi ────────────────────────────────────────────────────────────────
 
 def anticipi(ciclo):
@@ -273,6 +356,8 @@ def situazione(ciclo, par, oggi=None):
         carichi=car, capi_presenti=capi_presenti(ciclo, par), eta_media_giorni=eta or 0.0, curva=curva(),
         siero_fatturato_eur=sie["fatturato_eur"], siero_da_fatturare_t=sie["da_fatturare_t"],
         siero_prezzo_t=sie["prezzo_t"], siero_giorno_t=sie["giorno_t"],
+        curva_razione=curva_razione(), cabianca_in_stalla=cabianca_in_stalla(ciclo, par),
+        siero_consegnato_t=sie["consegnato_t"], siero_ss_perc=sie["ss_perc"], siero_prezzo_medio_t=sie["prezzo_medio_t"] or 0.0,
         anticipi_eur=sum(a.importo for a in anticipi(ciclo)),
     )
     dettagli = {"siero": sie, "giacenza_comunicata": giac_comunicata, "censimento_eta": cens,

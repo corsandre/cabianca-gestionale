@@ -37,11 +37,16 @@ dell'ultimo carico, peso di uscita, resa, morti attesi, premi). Tra il primo e
 l'ultimo carico i capi escono in modo regolare, quindi ogni capo mangia in media
 fino a metà finestra: «giorni pieni equivalenti» = media tra i giorni che mancano
 al primo carico e quelli che mancano all'ultimo.
+Dalla 3.8.0 mangime e siero che restano vengono dalla razione della curva (la stessa del PC,
+in kg di sostanza secca al giorno per capo, al 100%) giorno per giorno; la sostanza secca si
+divide tra mangime e siero con la sostituzione media del ciclo scelta nello scenario. Il mangime
+conta tutto come sostanza secca. L'indice si fa solo sul mangime: più siero, indice più basso.
 La probabilità di premio viene da una simulazione: il conto rifatto molte volte
 spostando i dati incerti (vedi Incertezze).
 """
 from __future__ import annotations
 
+import bisect
 import math
 import random
 from dataclasses import dataclass, field, replace
@@ -293,17 +298,22 @@ class Situazione:
     mangime_bolle_kg: float                # bolle del ciclo (Consegne)
     giacenza_iniziale_kg: float
     giacenza_oggi_kg: float                # silos oggi; a ciclo finito la giacenza finale comunicata
-    consumo_mangime_giorno_kg: float       # media recente, con i capi presenti oggi
+    consumo_mangime_giorno_kg: float       # media recente della cucina: solo per confronto (e se la curva non ha la razione)
     # animali
     carichi: tuple = ()                    # Carico già partiti (grassi e scarti di Veronesi)
     capi_presenti: int = 0                 # in stalla oggi, senza i suini di Fattoria Ca' Bianca
     eta_media_giorni: float = 0.0          # età media oggi, sulla scala della curva
     curva: tuple = ()                      # curva di accrescimento [(età, peso)]
+    curva_razione: tuple = ()              # razione della curva del PC [(età, kg di s.s. al giorno per capo)]
+    cabianca_in_stalla: int = 0            # suini di Fattoria Ca' Bianca: mangiano dal mangime di Veronesi, non contano nella carne
     # siero
     siero_fatturato_eur: float = 0.0       # fatture del ciclo, IVA compresa
     siero_da_fatturare_t: float = 0.0      # consegnato (bolle) e non ancora in fattura
     siero_prezzo_t: float = 0.0            # €/t dell'ultima fattura, gasolio e IVA compresi
-    siero_giorno_t: float = 0.0            # media recente
+    siero_giorno_t: float = 0.0            # media recente: solo se la curva non ha la razione
+    siero_consegnato_t: float = 0.0        # tutto il siero consegnato nel ciclo finora (bolle)
+    siero_ss_perc: float = 6.0             # sostanza secca del siero
+    siero_prezzo_medio_t: float = 0.0      # €/t medio delle fatture del ciclo precedente: prezzo del siero futuro
     anticipi_eur: float = 0.0
 
 
@@ -320,6 +330,10 @@ class Scenario:
     premio_extra_perc: float = 0.0
     capi_carico: int = 130                 # capi per camion (120–135)
     carichi_giorno: int = 2
+    siero_sost_perc: float = 0.0           # sostituzione media della s.s. con il siero, su tutto il ciclo
+    scarti_capi: int = 0                   # carico di scarti previsto (0 = nessuno, o già partito)
+    scarti_peso_kg: float = 80.0           # peso vivo medio degli scarti
+    scarti_data: date | None = None        # quando partono (passata o assente: oggi)
 
 
 @dataclass(frozen=True)
@@ -331,10 +345,13 @@ class Variazione:
     peso_kg: float = 0.0
     resa_punti: float = 0.0
     capi: float = 0.0
-    consumo_giorno_kg: float = 0.0
+    consumo_giorno_kg: float = 0.0  # solo se la curva non ha la razione
+    razione_frazione: float = 0.0  # razione della curva in più o in meno (0,05 = +5%)
     mangime_kg: float = 0.0        # mangime in più, una tantum (errore su giacenze, o consumo extra)
-    siero_t: float = 0.0
+    siero_t: float = 0.0           # solo se la curva non ha la razione
     siero_prezzo_t: float = 0.0
+    siero_sost_punti: float = 0.0  # sostituzione media in più o in meno, in punti
+    siero_ss_punti: float = 0.0    # sostanza secca del siero in più o in meno, in punti
     premi_punti: float = 0.0
 
 
@@ -354,18 +371,68 @@ class Stima:
     carichi_previsti: int          # camion ancora da fare
     giorni_minimi_carico: int      # giorni che servono per farli
     finestra_giorni: int           # giorni tra primo e ultimo carico
+    # dalla curva della razione (3.8.0); a zero se la curva non ha la razione
+    da_curva: bool = False         # mangime e siero futuri dalla razione della curva
+    ss_futura_kg: float = 0.0      # sostanza secca che i capi mangeranno ancora (mangime + siero)
+    siero_ss_futuro_kg: float = 0.0
+    siero_futuro_t: float = 0.0
+    siero_prezzo_futuro_t: float = 0.0
+    media_superata: bool = False   # il siero già usato basta per la sostituzione media scelta
+    scarti_previsti: float = 0.0   # capi del carico di scarti ancora da fare
+    carne_scarti_prevista_kg: float = 0.0
+
+
+PASSO_GIORNI = 3.5      # passo della somma della razione futura
+
+
+def _interpolatore(punti):
+    """Funzione età → valore interpolata tra i punti (ferma oltre gli estremi), con i punti ordinati una volta sola."""
+    punti = sorted(punti)
+    xs = [p[0] for p in punti]
+    ys = [p[1] for p in punti]
+
+    def f(x):
+        if x <= xs[0]:
+            return ys[0]
+        if x >= xs[-1]:
+            return ys[-1]
+        i = bisect.bisect_right(xs, x)
+        x0, x1, y0, y1 = xs[i - 1], xs[i], ys[i - 1], ys[i]
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return f
+
+
+def scarti_previsti(sit, sce):
+    """Capi del carico di scarti previsto: nessuno se il ciclo ha già un carico di scarti o non ci sono capi."""
+    if sce.scarti_capi <= 0 or sit.capi_presenti <= 0 or any(c.scarto for c in sit.carichi):
+        return 0
+    return sce.scarti_capi
 
 
 def stima(sit, sce, contratto, var=Variazione()):
-    """Proietta la situazione di oggi a fine ciclo secondo lo scenario e ne fa il conto."""
+    """Proietta la situazione di oggi a fine ciclo secondo lo scenario e ne fa il conto.
+
+    Con la razione nella curva (3.8.0) la sostanza secca che resta da mangiare si conta giorno
+    per giorno: capi in stalla × razione della curva all'età di quel giorno, al 100%. I capi
+    calano con i morti, con il carico di scarti e, tra il primo e l'ultimo carico, in modo
+    regolare fino a zero; i suini di Fattoria Ca' Bianca mangiano fino all'ultimo carico.
+    La sostanza secca si divide tra mangime e siero in modo che la sostituzione MEDIA di tutto
+    il ciclo (passato reale + futuro) sia quella dello scenario."""
     al_primo = max(0.0, (sce.primo_carico - sit.oggi).days + var.giorni + var.primo_giorni)
     all_ultimo = max(al_primo, (sce.ultimo_carico - sit.oggi).days + var.giorni + var.ultimo_giorni)
     in_stalla = sit.capi_presenti > 0
     # giorni pieni equivalenti: tutti mangiano fino al primo carico, poi escono in modo regolare
     equivalenti = (al_primo + all_ultimo) / 2 if in_stalla else 0.0
 
+    # scarti previsti: partono al giorno indicato (passato o assente: oggi), mai dopo il primo carico
+    n_scarti = scarti_previsti(sit, sce)
+    giorno_scarti = 0.0
+    if n_scarti and sce.scarti_data:
+        giorno_scarti = min(al_primo, max(0.0, (sce.scarti_data - sit.oggi).days))
+    carne_scarti = n_scarti * sce.scarti_peso_kg * (1 - contratto.calo_scarti_perc / 100) * contratto.quota_scarti_perc / 100
+
     # animali
-    capi = max(0.0, sit.capi_presenti - sce.morti_giorno * equivalenti + var.capi) if in_stalla else 0.0
+    capi = max(0.0, sit.capi_presenti - sce.morti_giorno * equivalenti - n_scarti + var.capi) if in_stalla else 0.0
     peso = None
     futura = 0.0
     resa = (sce.resa_perc + var.resa_punti) / 100
@@ -374,18 +441,49 @@ def stima(sit, sce, contratto, var=Variazione()):
         futura = capi * peso * resa
     partita = carne_partita(sit.carichi, contratto, resa_perc=None if resa_media(sit.carichi) else sce.resa_perc + var.resa_punti)
 
-    # mangime
+    # mangime e siero
     finora = sit.mangime_bolle_kg + sit.giacenza_iniziale_kg - sit.giacenza_oggi_kg
-    residuo = max(0.0, (sit.consumo_mangime_giorno_kg + var.consumo_giorno_kg) * equivalenti) if in_stalla else 0.0
-
-    # siero
     prezzo = sit.siero_prezzo_t + var.siero_prezzo_t
     da_fatturare = sit.siero_da_fatturare_t * prezzo
-    futuro = max(0.0, sit.siero_giorno_t * equivalenti + var.siero_t) * prezzo if in_stalla else 0.0
+    da_curva = bool(sit.curva_razione)
+    ss_futura = siero_ss_fut = siero_t = 0.0
+    prezzo_futuro = (sit.siero_prezzo_medio_t or sit.siero_prezzo_t) + var.siero_prezzo_t
+    superata = False
+    if not in_stalla:
+        residuo = futuro = 0.0
+    elif not da_curva:
+        # curva senza razione: come prima della 3.8.0, consumo recente × giorni pieni equivalenti
+        residuo = max(0.0, (sit.consumo_mangime_giorno_kg + var.consumo_giorno_kg) * equivalenti)
+        futuro = max(0.0, sit.siero_giorno_t * equivalenti + var.siero_t) * prezzo
+    else:
+        fattore = 1 + var.razione_frazione
+        finestra = all_ultimo - al_primo
+        razione = _interpolatore(sit.curva_razione)
+        # somma a passi di al massimo PASSO_GIORNI (punto medio), spezzata dove cambia l'andamento dei capi:
+        # razione e capi sono lineari a tratti, quindi l'errore è trascurabile e la simulazione resta veloce
+        bordi = sorted({0.0, all_ultimo, *(b for b in (giorno_scarti if n_scarti else 0.0, al_primo) if 0 < b < all_ultimo)})
+        for da, a in zip(bordi, bordi[1:]):
+            passi = max(1, math.ceil((a - da) / PASSO_GIORNI))
+            dt = (a - da) / passi
+            for i in range(passi):
+                meta = da + (i + 0.5) * dt
+                usciti = 0.0 if meta <= al_primo else (meta - al_primo) / finestra if finestra > 0 else 1.0
+                vivi = max(0.0, sit.capi_presenti + var.capi - sce.morti_giorno * meta - (n_scarti if meta > giorno_scarti else 0))
+                mangiano = vivi * (1 - usciti) + sit.cabianca_in_stalla
+                ss_futura += mangiano * razione(sit.eta_media_giorni + meta) * fattore * dt
+        media = min(0.95, max(0.0, (sce.siero_sost_perc + var.siero_sost_punti) / 100))
+        ss_siero = max(0.005, (sit.siero_ss_perc + var.siero_ss_punti) / 100)
+        siero_ss_passato = sit.siero_consegnato_t * 1000 * sit.siero_ss_perc / 100
+        obiettivo = media * (finora + siero_ss_passato + ss_futura)
+        superata = media > 0 and obiettivo < siero_ss_passato
+        siero_ss_fut = min(ss_futura, max(0.0, obiettivo - siero_ss_passato))
+        residuo = ss_futura - siero_ss_fut
+        siero_t = siero_ss_fut / ss_siero / 1000
+        futuro = siero_t * prezzo_futuro
 
     giorni = (sce.ultimo_carico - sit.ultimo_giorno_pagato_prec).days + var.giorni + var.ultimo_giorni
     c = conto(
-        mangime_kg=finora + residuo + var.mangime_kg, carne_kg=partita.kg + futura,
+        mangime_kg=finora + residuo + var.mangime_kg, carne_kg=partita.kg + futura + carne_scarti,
         siero_eur=sit.siero_fatturato_eur + da_fatturare + futuro, giorni=giorni, contratto=contratto,
         premi_perc=sce.premi_perc + var.premi_punti, premio_extra_perc=sce.premio_extra_perc,
         anticipi_eur=sit.anticipi_eur,
@@ -397,7 +495,35 @@ def stima(sit, sce, contratto, var=Variazione()):
         siero_da_fatturare_eur=da_fatturare, siero_futuro_eur=futuro, carichi_previsti=n_carichi,
         giorni_minimi_carico=math.ceil(n_carichi / sce.carichi_giorno) if sce.carichi_giorno else 0,
         finestra_giorni=(sce.ultimo_carico - sce.primo_carico).days,
+        da_curva=da_curva and in_stalla, ss_futura_kg=ss_futura, siero_ss_futuro_kg=siero_ss_fut, siero_futuro_t=siero_t,
+        siero_prezzo_futuro_t=prezzo_futuro, media_superata=superata,
+        scarti_previsti=n_scarti, carne_scarti_prevista_kg=carne_scarti,
     )
+
+
+def sostituzione_reale(mangime_kg, siero_t, siero_ss_perc):
+    """Sostituzione media della s.s. con il siero (%) da mangime e siero consumati: s.s. del siero /
+    (mangime, contato tutto come s.s., + s.s. del siero). Come calcola_perc_siero della cucina."""
+    ss_siero = siero_t * 1000 * siero_ss_perc / 100
+    tot = mangime_kg + ss_siero
+    return ss_siero / tot * 100 if tot > 0 else 0.0
+
+
+def margine_per_sostituzione(sit, sce, contratto, valori=tuple(range(0, 31, 2))):
+    """[(sostituzione media %, margine €)] per il grafico dello slider del siero."""
+    return [(v, stima(sit, replace(sce, siero_sost_perc=v), contratto).conto.margine_eur) for v in valori]
+
+
+def prezzo_pareggio_siero(sit, sce, contratto, punti=2.0):
+    """Prezzo del siero (€/t) sopra il quale aumentare la sostituzione non conviene più: quanto cresce la
+    resa per ogni tonnellata di siero in più, intorno alla sostituzione dello scenario. None se non si può dire
+    (niente da prevedere o media già superata)."""
+    a = stima(sit, sce, contratto)
+    b = stima(sit, replace(sce, siero_sost_perc=sce.siero_sost_perc + punti), contratto)
+    dt = b.siero_futuro_t - a.siero_futuro_t
+    if not a.da_curva or dt <= 0:
+        return None
+    return (b.conto.resa_eur - a.conto.resa_eur) / dt
 
 
 @dataclass(frozen=True)
@@ -411,11 +537,13 @@ class Incertezze:
     peso_kg: float = 4.0                # peso vivo medio di uscita
     resa_punti: float = 0.5             # resa al macello (cicli passati: 82,6–83,7%)
     capi: float = 15.0                  # morti in più o in meno del previsto
-    consumo_giorno_frazione: float = 0.056   # consumo giornaliero di mangime (±5,6%)
+    consumo_giorno_frazione: float = 0.056   # consumo giornaliero, o razione della curva (±5,6%)
     giacenza_kg: float = 3000.0         # giacenza iniziale e silos di oggi
     siero_t: float = 100.0
     siero_prezzo_frazione: float = 0.027     # prezzo del siero non ancora fatturato
     premi_punti: float = 1.2            # premi da prontuario (cicli passati: 4,7–9,6%)
+    siero_sost_punti: float = 1.5       # sostituzione media davvero raggiunta rispetto a quella scelta
+    siero_ss_punti: float = 0.5         # sostanza secca del siero (consegne: 5–7%)
 
 
 @dataclass(frozen=True)
@@ -442,9 +570,12 @@ def simula(sit, sce, contratto, n=4000, seme=7, inc=Incertezze(), premi_noti=Fal
             resa_punti=r.gauss(0, inc.resa_punti),
             capi=r.gauss(0, inc.capi),
             consumo_giorno_kg=r.gauss(0, inc.consumo_giorno_frazione * sit.consumo_mangime_giorno_kg),
+            razione_frazione=r.gauss(0, inc.consumo_giorno_frazione),
             mangime_kg=r.gauss(0, inc.giacenza_kg) if in_stalla else 0.0,
             siero_t=r.gauss(0, inc.siero_t),
-            siero_prezzo_t=r.gauss(0, inc.siero_prezzo_frazione * sit.siero_prezzo_t),
+            siero_prezzo_t=r.gauss(0, inc.siero_prezzo_frazione * (sit.siero_prezzo_medio_t or sit.siero_prezzo_t)),
+            siero_sost_punti=r.gauss(0, inc.siero_sost_punti) if sce.siero_sost_perc > 0 else 0.0,
+            siero_ss_punti=r.gauss(0, inc.siero_ss_punti),
             premi_punti=0.0 if premi_noti else r.gauss(0, inc.premi_punti),
         )
         margini.append(stima(sit, sce, contratto, v).conto.margine_eur)
@@ -463,6 +594,8 @@ LEVE = (
     ("Peso vivo medio, 2 kg", "2 kg in meno", Variazione(peso_kg=-2), "2 kg in più", Variazione(peso_kg=2)),
     ("Capi a macello, 20", "20 in meno", Variazione(capi=-20), "20 in più", Variazione(capi=20)),
     ("Mangime residuo, 10 t", "10 t in più", Variazione(mangime_kg=10000), "10 t in meno", Variazione(mangime_kg=-10000)),
+    ("Razione della curva, 5%", "5% in più", Variazione(razione_frazione=0.05), "5% in meno", Variazione(razione_frazione=-0.05)),
+    ("Siero, 3 punti di sostituzione media", "3 punti in meno", Variazione(siero_sost_punti=-3), "3 punti in più", Variazione(siero_sost_punti=3)),
     ("Resa al macello, 0,5 punti", "0,5 in meno", Variazione(resa_punti=-0.5), "0,5 in più", Variazione(resa_punti=0.5)),
     ("Siero residuo, 100 t", "100 t in più", Variazione(siero_t=100), "100 t in meno", Variazione(siero_t=-100)),
     ("Premi da prontuario, 1 punto", "1 in meno", Variazione(premi_punti=-1), "1 in più", Variazione(premi_punti=1)),

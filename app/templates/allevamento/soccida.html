@@ -64,6 +64,14 @@
 .cb-soc .colonne > * { flex:1 1 0; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; gap:3px; text-decoration:none; color:var(--ink); }
 .cb-soc .colonne span.c { display:block; border-radius:4px 4px 0 0; }
 .cb-soc .colonne .v { font-size:12px; text-align:center; }
+/* 3.8.0: margine per sostituzione del siero, barre sopra e sotto lo zero */
+.cb-soc .siero-colonne { display:flex; gap:2px; }
+.cb-soc .siero-colonne > a { flex:1 1 0; min-width:0; display:grid; grid-template-rows:70px 50px auto; text-decoration:none; color:var(--ink); border-radius:4px; }
+.cb-soc .siero-colonne > a.attuale { outline:2px solid #c2185b; outline-offset:1px; }
+.cb-soc .siero-colonne .su { display:flex; align-items:flex-end; border-bottom:1px solid #8a8791; }
+.cb-soc .siero-colonne .giu { display:flex; align-items:flex-start; }
+.cb-soc .siero-colonne i { display:block; width:100%; border-radius:3px; }
+.cb-soc .siero-colonne .et { font-size:11px; color:var(--ink2); text-align:center; white-space:nowrap; padding-top:3px; }
 .cb-soc .asse { display:flex; gap:2px; border-top:1px solid #c9cbd2; padding-top:4px; }
 .cb-soc .asse > div { flex:1 1 0; min-width:0; font-size:11px; color:var(--ink2); text-align:center; white-space:nowrap; }
 .cb-soc .meta { position:absolute; left:0; right:0; bottom:50%; border-top:1px dashed #8a8791; height:0 !important; flex:none !important; }
@@ -194,6 +202,7 @@
                 <input type="hidden" name="conf" value="{{ '1' if s.sce.date_confermate else '0' }}"><input type="hidden" name="peso" value="{{ s.sce.peso_extra_kg }}">
                 <input type="hidden" name="resa" value="{{ s.sce.resa_perc }}"><input type="hidden" name="premi" value="{{ s.sce.premi_perc }}">
                 <input type="hidden" name="morti" value="{{ s.sce.morti_giorno }}"><input type="hidden" name="giac" value="{{ s.giacenza_iniziale }}">
+                <input type="hidden" name="sost" value="{{ s.sce.siero_sost_perc }}"><input type="hidden" name="scarti" value="{{ s.sce.scarti_capi }}">
                 <button class="bottone pieno" type="submit">Salva come standard</button>
             </form>{% endif %}
         </div>
@@ -225,7 +234,28 @@
             {{ cursore('p-morti', 'morti', 'Morti attesi al giorno', s.sce.morti_giorno, 0, 4, 0.1, '', 'Capi a macello previsti: ' ~ s.capi_macello) }}
             {{ cursore('p-premi', 'premi', 'Premi da prontuario', s.sce.premi_perc, 4, 10, 0.1, '%', 'Comunicati da Veronesi' if par.premi_noti else 'Stima: Veronesi li comunica a fine ciclo') }}
             {{ cursore('p-giac', 'giac', 'Giacenza iniziale di mangime', s.giacenza_iniziale, 0, 12000, 500, ' kg', 'Quella comunicata a Veronesi a inizio ciclo') }}
+            {% if s.siero_prova %}{{ cursore('p-sost', 'sost', 'Sostituzione media con il siero', s.sce.siero_sost_perc, 0, 30, 0.5, '%', 'Media di tutto il ciclo; finora ' ~ s.siero_prova.finora ~ '%') }}{% endif %}
+            {% if s.in_stalla and not s.scarti_gia_fatti %}{{ cursore('p-scarti', 'scarti', 'Carico di scarti previsto', s.sce.scarti_capi, 0, 80, 1, ' capi', 'A ' ~ s.sce.scarti_peso_kg|round(1) ~ ' kg di peso vivo' ~ (', il ' ~ s.sce.scarti_data.strftime('%d/%m') if s.sce.scarti_data else '') ~ ': contano al 50%, e da lì non mangiano più') }}{% endif %}
         </div>
+        {% if s.siero_prova %}{% set sp = s.siero_prova %}
+        <div class="riquadro" id="siero-prova">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+                <div style="font-size:15px">Siero: margine sul minimo al variare della sostituzione media</div>
+                <div class="nota">Siero ancora da usare: {{ sp.t }} t, {{ sp.eur }} a {{ sp.prezzo }} €/t{% if sp.prezzo_medio %} (media delle fatture del ciclo precedente){% endif %}</div>
+            </div>
+            <div class="siero-colonne" role="img" aria-label="Margine sul minimo per sostituzione media da 0 a 30%">
+                {% for c in sp.colonne %}<a href="{{ url_for('allevamento.soccida', primo=s.sce.primo_carico.isoformat(), ultimo=s.sce.ultimo_carico.isoformat(), conf='1' if s.sce.date_confermate else '0', peso=s.sce.peso_extra_kg, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale, sost=c.sost, scarti=s.sce.scarti_capi) }}#siero-prova" title="{{ c.titolo }}" aria-label="{{ c.titolo }}" class="{{ 'attuale' if c.attuale }}">
+                    <span class="su">{% if c.positivo %}<i style="height:{{ c.altezza }}%;background:var(--blu)"></i>{% endif %}</span>
+                    <span class="giu">{% if not c.positivo %}<i style="height:{{ c.altezza }}%;background:var(--arancio)"></i>{% endif %}</span>
+                    <span class="et">{{ c.sost }}%{% if c.migliore %} ★{% endif %}</span></a>{% endfor %}
+            </div>
+            <div class="nota">
+                {% if sp.pareggio %}Aumentare il siero conviene finché costa meno di <b>{{ sp.pareggio }} €/t</b> (prezzo usato {{ sp.prezzo }} €/t{{ ': conviene' if sp.conviene else ': non conviene' }}).{% endif %}
+                L'indice si fa solo sul mangime di Veronesi: più siero, meno mangime, indice più basso. Sotto il minimo (barre arancio) Veronesi paga comunque il minimo più il siero, e il siero in più è solo un costo.
+                {% if sp.superata %}<b>Il siero già usato basta per questa media:</b> nella stima il siero futuro è zero.{% endif %}
+            </div>
+        </div>
+        {% endif %}
         <noscript><button class="bottone bordo" type="submit">Ricalcola</button></noscript>
     </form>
 </section>
@@ -250,7 +280,7 @@
         <div class="nota">Peso vivo medio di uscita, a parità di mangime. Tocca una colonna per provarla.</div>
         <div class="colonne" style="height:200px;gap:6px">
             <div class="meta"></div>
-            {% for d in s.per_peso %}<a href="{{ url_for('allevamento.soccida', primo=s.sce.primo_carico.isoformat(), ultimo=s.sce.ultimo_carico.isoformat(), conf='1' if s.sce.date_confermate else '0', peso=d.peso, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale) }}#probabilita" title="{{ d.titolo }}" aria-label="{{ d.titolo }}"><span class="v">{{ d.pct }}</span><span class="c" style="height:{{ d.altezza }}%;background:{{ 'var(--rosa)' if d.attuale else '#b9bcc6' }}"></span></a>{% endfor %}
+            {% for d in s.per_peso %}<a href="{{ url_for('allevamento.soccida', primo=s.sce.primo_carico.isoformat(), ultimo=s.sce.ultimo_carico.isoformat(), conf='1' if s.sce.date_confermate else '0', peso=d.peso, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale, sost=s.sce.siero_sost_perc, scarti=s.sce.scarti_capi) }}#probabilita" title="{{ d.titolo }}" aria-label="{{ d.titolo }}"><span class="v">{{ d.pct }}</span><span class="c" style="height:{{ d.altezza }}%;background:{{ 'var(--rosa)' if d.attuale else '#b9bcc6' }}"></span></a>{% endfor %}
         </div>
         <div class="asse" style="gap:6px">{% for d in s.per_peso %}<div>{{ d.etichetta }}</div>{% endfor %}</div>
         <div class="nota text-center">peso vivo medio di uscita, kg · la linea tratteggiata è il 50%</div>
@@ -265,7 +295,7 @@
             <div class="r nota"><div></div>{% for c in s.griglia.colonne %}<div class="text-center">{{ c }}</div>{% endfor %}</div>
             {% for r in s.griglia.righe %}<div class="r">
                 <div class="nota d-flex align-items-center">{{ r.etichetta }}</div>
-                {% for x in r.celle %}{% if x.valida %}<a class="{{ x.colore }}{{ ' attuale' if x.attuale }}" title="{{ x.titolo }}" aria-label="{{ x.titolo }}" href="{{ url_for('allevamento.soccida', primo=x.primo, ultimo=x.ultimo, conf='1' if s.sce.date_confermate else '0', peso=s.sce.peso_extra_kg, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale) }}#probabilita">{{ x.pct }}</a>{% else %}<div class="vuota" title="Non fattibile">–</div>{% endif %}{% endfor %}
+                {% for x in r.celle %}{% if x.valida %}<a class="{{ x.colore }}{{ ' attuale' if x.attuale }}" title="{{ x.titolo }}" aria-label="{{ x.titolo }}" href="{{ url_for('allevamento.soccida', primo=x.primo, ultimo=x.ultimo, conf='1' if s.sce.date_confermate else '0', peso=s.sce.peso_extra_kg, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale, sost=s.sce.siero_sost_perc, scarti=s.sce.scarti_capi) }}#probabilita">{{ x.pct }}</a>{% else %}<div class="vuota" title="Non fattibile">–</div>{% endif %}{% endfor %}
             </div>{% endfor %}
         </div></div>
         <div class="leg"><span><i class="c1"></i>sotto 30%</span><span><i class="c2"></i>30–45%</span><span><i class="c3"></i>45–55%</span><span><i class="c4"></i>55–70%</span><span><i class="c5"></i>oltre 70%</span>

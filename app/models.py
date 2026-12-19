@@ -856,6 +856,11 @@ class SoccidaParametri(db.Model):
     morti_giorno = db.Column(db.Float, nullable=False, default=1.0)
     capi_carico = db.Column(db.Integer, nullable=False, default=130)
     carichi_giorno = db.Column(db.Integer, nullable=False, default=2)
+    # 3.8.0: siero e scarti previsti. Vuoti = valori di partenza dal ciclo precedente (soccida_dati.valori_di_partenza)
+    siero_sost_perc = db.Column(db.Float)                 # sostituzione media della s.s. con il siero nel ciclo
+    scarti_capi = db.Column(db.Integer)                   # carico di scarti previsto
+    scarti_peso_kg = db.Column(db.Float)                  # peso vivo medio degli scarti
+    scarti_data = db.Column(db.Date)                      # quando partono
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     ciclo = db.relationship("Ciclo", backref=db.backref("soccida", uselist=False))
 

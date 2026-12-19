@@ -400,6 +400,11 @@ def _init_db_nucleo(app):
         ("cicli_storico", "peso_vivo_medio_kg", "REAL"),
         ("cicli_storico", "resa_macello_perc", "REAL"),
         ("cicli_storico", "fuori_cucina_kg", "REAL"),
+        # 3.8.0: siero e scarti previsti nello scenario della soccida
+        ("soccida_parametri", "siero_sost_perc", "REAL"),
+        ("soccida_parametri", "scarti_capi", "INTEGER"),
+        ("soccida_parametri", "scarti_peso_kg", "REAL"),
+        ("soccida_parametri", "scarti_data", "DATE"),
     ]
     for table, col, col_type in _migrate_columns:
         try:

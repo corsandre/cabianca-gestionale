@@ -109,10 +109,14 @@ def soccida_scenario():
         par.primo_carico, par.ultimo_carico = primo, ultimo
         par.date_confermate = request.form.get("conf") == "1"
         par.peso_extra_kg = _numero(request.form.get("peso")) or 0.0
-        for campo, nome in (("resa_perc", "resa"), ("premi_perc", "premi"), ("morti_giorno", "morti"), ("giacenza_iniziale_kg", "giac")):
+        for campo, nome in (("resa_perc", "resa"), ("premi_perc", "premi"), ("morti_giorno", "morti"), ("giacenza_iniziale_kg", "giac"),
+                            ("siero_sost_perc", "sost")):
             v = _numero(request.form.get(nome))
             if v is not None:
                 setattr(par, campo, v)
+        v = _numero(request.form.get("scarti"), intero=True)
+        if v is not None:
+            par.scarti_capi = max(0, v)
         db.session.commit()
         flash("Scenario standard aggiornato.", "success")
     except (KeyError, ValueError) as e:
@@ -126,7 +130,8 @@ def soccida_scenario():
 CAMPI_NUMERICI = ("minimo_annuo", "prezzo_partenza", "premio_tabella_perc", "quota_scarti_perc", "calo_scarti_perc",
                   "resa_partenza_perc", "premio_extra_perc", "premi_perc", "peso_extra_kg", "resa_perc", "morti_giorno")
 CAMPI_INTERI = ("posti", "suini_cabianca", "capi_carico", "carichi_giorno")
-CAMPI_FACOLTATIVI = ("giacenza_iniziale_kg", "giacenza_finale_kg")     # vuoto = non ancora noto
+CAMPI_FACOLTATIVI = ("giacenza_iniziale_kg", "giacenza_finale_kg",    # vuoto = non ancora noto
+                     "siero_sost_perc", "scarti_peso_kg")                # vuoto = come il ciclo precedente
 CAMPI_DATA = ("ultimo_giorno_pagato_prec", "primo_carico", "ultimo_carico")
 CAMPI_TESTO = ("fornitori_siero_piva", "anticipi_pagante")
 
@@ -155,7 +160,8 @@ def soccida_impostazioni():
     return render_template(
         "allevamento/soccida_impostazioni.html", ciclo=ciclo, par=par, righe=righe, prezzo_tabella=contratto.prezzo_tabella,
         righe_migliori=migliori, righe_peggiori=peggiori,
-        anticipi=D.anticipi(ciclo), da_banca=D.anticipi_da_banca(ciclo, par), fatture=fatture, V=V)
+        anticipi=D.anticipi(ciclo), da_banca=D.anticipi_da_banca(ciclo, par), fatture=fatture, V=V,
+        sce=D.scenario(par), partenza=D.valori_di_partenza(ciclo))
 
 
 @bp.route("/soccida/impostazioni", methods=["POST"])
@@ -179,6 +185,9 @@ def soccida_impostazioni_salva():
             setattr(par, campo, _numero(request.form.get(campo)))
         for campo in CAMPI_DATA:
             setattr(par, campo, date.fromisoformat(request.form[campo]))
+        v = _numero(request.form.get("scarti_capi"), intero=True)
+        par.scarti_capi = max(0, v) if v is not None else None
+        par.scarti_data = date.fromisoformat(request.form["scarti_data"]) if request.form.get("scarti_data") else None
         for campo in CAMPI_TESTO:
             setattr(par, campo, (request.form.get(campo) or "").strip() or None)
         par.date_confermate = request.form.get("date_confermate") == "1"

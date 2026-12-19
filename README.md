@@ -497,8 +497,17 @@ garantito), con che probabilità si arriva a premio e cosa sposta il risultato. 
   fornitori di siero (totale con IVA), gli Spostamenti (entrate dei suinetti; uscite al macello con il riscontro),
   censimenti, mortalità, curva di accrescimento e giacenza dei silos. I dati della cucina servono solo da confronto.
 - **Stime a ciclo aperto**: quello che manca si prevede dallo *scenario standard* (date del primo e dell'ultimo
-  carico, kg in più rispetto alla curva, resa, morti al giorno, premi). Tra primo e ultimo carico i capi escono in
-  modo regolare, quindi mangime e siero residui = consumo recente × media dei giorni che mancano ai due carichi.
+  carico, kg in più rispetto alla curva, resa, morti al giorno, premi, sostituzione media con il siero, carico di
+  scarti previsto). Tra primo e ultimo carico i capi escono in modo regolare.
+  **Dalla 3.8.0** la sostanza secca che resta da mangiare = capi in stalla × razione della curva (`curva_accrescimento.
+  razione_kg_giorno`, la stessa del PC, al 100%) all'età di ogni giorno, sommata a passi di 3,5 giorni; i suini di
+  Fattoria Ca' Bianca mangiano fino all'ultimo carico, gli scarti previsti smettono dal giorno del carico. Si divide
+  tra mangime e siero perché la sostituzione **media del ciclo** (passato reale + futuro) sia quella dello scenario;
+  siero futuro in t con la % di s.s. media delle consegne, al prezzo medio delle fatture del ciclo precedente.
+  Lo slider «Sostituzione media con il siero» e il grafico del margine per sostituzione (0–30%) mostrano se il siero
+  conviene: l'indice si fa solo sul mangime. Valori di partenza dal ciclo precedente (`valori_di_partenza` in
+  `soccida_dati.py`). Se la curva non ha la razione su tutti i punti si torna al consumo recente × giorni pieni
+  equivalenti. Piano e verifiche: `docs/piano-3.8-soccida-razione.md`.
   Il peso di uscita viene dall'età media dell'ultimo censimento (che è la posizione sulla curva: si scrive il peso,
   l'età si ricava) proiettata sulla curva: «kg in più rispetto alla curva» resta a 0, altrimenti lo scarto si conta
   due volte (17/11/2026, vedi `docs/piano-curva-accrescimento.md`).

@@ -49,7 +49,7 @@
         <div class="col-6 col-md-4"><label class="form-label" for="giacenza_finale_kg">Giacenza finale di mangime (kg)</label><input class="form-control" id="giacenza_finale_kg" name="giacenza_finale_kg" inputmode="decimal" value="{{ num(par.giacenza_finale_kg, 0) }}" placeholder="a fine ciclo"><div class="form-text">Finché è vuota si usa la giacenza stimata dei silos</div></div>
         <div class="col-6 col-md-4"><label class="form-label" for="premi_perc">Premi da prontuario (%)</label><input class="form-control" id="premi_perc" name="premi_perc" inputmode="decimal" value="{{ num(par.premi_perc) }}" required>
             <div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="premi_noti" name="premi_noti" value="1" {{ 'checked' if par.premi_noti }}><label class="form-check-label small" for="premi_noti">comunicati da Veronesi (non più una stima)</label></div></div>
-        <div class="col-6 col-md-4"><label class="form-label" for="suini_cabianca">Suini di Fattoria Ca' Bianca nel ciclo</label><input class="form-control" id="suini_cabianca" name="suini_cabianca" inputmode="numeric" value="{{ intero(par.suini_cabianca) }}"><div class="form-text">Esclusi da capi e carne; il loro mangime resta nel totale</div></div>
+        <div class="col-6 col-md-4"><label class="form-label" for="suini_cabianca">Suini di Fattoria Ca' Bianca nel ciclo</label><input class="form-control" id="suini_cabianca" name="suini_cabianca" inputmode="numeric" value="{{ intero(par.suini_cabianca) }}"><div class="form-text">Esclusi da capi e carne; il loro mangime resta nel totale e nella stima mangiano fino all'ultimo carico</div></div>
         <div class="col-6 col-md-4"><label class="form-label" for="fornitori_siero_piva">Partita IVA dei fornitori di siero</label><input class="form-control" id="fornitori_siero_piva" name="fornitori_siero_piva" value="{{ par.fornitori_siero_piva or '' }}" placeholder="es. 00883710196"><div class="form-text">Più di una: separate da virgola. Le loro fatture contano come siero</div></div>
         <div class="col-6 col-md-4"><label class="form-label" for="anticipi_pagante">Chi paga gli anticipi</label><input class="form-control" id="anticipi_pagante" name="anticipi_pagante" value="{{ par.anticipi_pagante or '' }}" placeholder="es. LA PELLEGRINA"><div class="form-text">Testo cercato nell'ordinante dei bonifici, per proporli qui sotto</div></div>
     </div>
@@ -67,6 +67,10 @@
         <div class="col-6 col-md-4"><label class="form-label" for="peso_extra_kg">Kg di peso vivo in più rispetto alla curva</label><input class="form-control" id="peso_extra_kg" name="peso_extra_kg" inputmode="decimal" value="{{ num(par.peso_extra_kg, 1) }}" required><div class="form-text">0 = come la curva alla data media di uscita. Di norma 0: lo scarto dalla curva è già nelle età del censimento (si scrive il peso, l'età si ricava). Usalo solo per le prove.</div></div>
         <div class="col-6 col-md-4"><label class="form-label" for="resa_perc">Resa al macello prevista (%)</label><input class="form-control" id="resa_perc" name="resa_perc" inputmode="decimal" value="{{ num(par.resa_perc) }}" required><div class="form-text">Sostituita dalla resa vera dal primo riscontro</div></div>
         <div class="col-6 col-md-4"><label class="form-label" for="morti_giorno">Morti attesi al giorno</label><input class="form-control" id="morti_giorno" name="morti_giorno" inputmode="decimal" value="{{ num(par.morti_giorno, 1) }}" required></div>
+        <div class="col-6 col-md-4"><label class="form-label" for="siero_sost_perc">Sostituzione media con il siero (%)</label><input class="form-control" id="siero_sost_perc" name="siero_sost_perc" inputmode="decimal" value="{{ num(sce.siero_sost_perc, 1) }}"><div class="form-text">Sostanza secca del siero sul totale (mangime + s.s. del siero), media di tutto il ciclo. Vuoto = come il ciclo precedente ({{ num(partenza.siero_sost_perc, 1) }}%)</div></div>
+        <div class="col-6 col-md-4"><label class="form-label" for="scarti_capi">Carico di scarti previsto, capi</label><input class="form-control" id="scarti_capi" name="scarti_capi" inputmode="numeric" value="{{ intero(sce.scarti_capi) }}"><div class="form-text">0 = nessuno. Non conta più quando un carico di scarti è registrato. Vuoto = come il ciclo precedente ({{ partenza.scarti_capi }})</div></div>
+        <div class="col-6 col-md-2"><label class="form-label" for="scarti_peso_kg">Peso vivo degli scarti (kg)</label><input class="form-control" id="scarti_peso_kg" name="scarti_peso_kg" inputmode="decimal" value="{{ num(sce.scarti_peso_kg, 1) }}"></div>
+        <div class="col-6 col-md-2"><label class="form-label" for="scarti_data">Data degli scarti</label><input type="date" class="form-control" id="scarti_data" name="scarti_data" value="{{ sce.scarti_data.isoformat() if sce.scarti_data else '' }}"></div>
     </div>
 </div>
 <div class="d-flex justify-content-end mb-4"><button class="btn" style="background:#c2185b;color:#fff"><i class="bi bi-check-lg me-1"></i>Salva impostazioni</button></div>
@@ -176,7 +180,7 @@
                 <li>Minimo = minimo annuo / 365 × giorni dall'ultimo giorno pagato del ciclo precedente all'ultimo carico. Ogni giorno dell'anno è pagato una volta sola.</li>
                 <li>Pagato = il più alto tra resa e minimo più siero. Saldo = pagato meno anticipi.</li>
             </ol>
-            <p>I suini di Fattoria Ca' Bianca sono esclusi da capi e carne.</p>
+            <p>I suini di Fattoria Ca' Bianca sono esclusi da capi e carne, ma il mangime che mangiano resta nel conto.</p>
         </div>
         <div class="col-lg-6">
             <h6 style="color:#a3154d">4. Come si stima durante il ciclo</h6>
@@ -184,13 +188,16 @@
             <ul>
                 <li><strong>Carne dei capi in stalla</strong>: capi presenti meno i morti attesi, × peso vivo previsto alla data media di uscita × resa prevista. Il peso viene dalla curva di accrescimento e dall'età media dell'ultimo censimento, più i kg che aggiungi tu.</li>
                 <li><strong>Carne dei carichi partiti senza riscontro</strong>: peso vivo della bolla × resa media dei carichi già riscontrati.</li>
-                <li><strong>Mangime e siero ancora da consumare</strong>: consumo medio degli ultimi 21 giorni, pieno fino al primo carico e poi a calare fino all'ultimo, perché i capi escono un camion alla volta.</li>
+                <li><strong>Mangime e siero ancora da consumare</strong> (dalla 3.8.0): razione della curva di accrescimento, la stessa del PC, al 100%, giorno per giorno all'età dei capi. È la sostanza secca dell'intero pasto (il mangime conta tutto come sostanza secca). I capi in stalla calano con i morti attesi, con il carico di scarti previsto e, tra il primo e l'ultimo carico, un camion alla volta; i suini di Fattoria Ca' Bianca mangiano fino all'ultimo carico. Se mangiano meno della curva, i pasti registrati sostituiscono la stima.</li>
+                <li><strong>Divisione tra mangime e siero</strong>: la sostituzione media scelta nello scenario vale per tutto il ciclo. Il siero già consegnato conta per quello che è; al futuro va solo quello che manca per arrivare alla media. L'indice si fa solo sul mangime: più siero vuol dire indice più basso, ma il siero lo paghi tu.</li>
+                <li><strong>Siero ancora da consegnare</strong>: tonnellate = sostanza secca del siero / % di sostanza secca media delle consegne, al prezzo medio delle fatture del ciclo precedente.</li>
+                <li><strong>Carico di scarti previsto</strong>: capi × peso vivo, meno il calo, contati al {{ num(par.quota_scarti_perc, 0) }}%. Non si conta più appena un carico di scarti è registrato.</li>
                 <li><strong>Siero consegnato ma non fatturato</strong>: quantità vere, prezzo dell'ultima fattura.</li>
                 <li><strong>Minimo</strong>: giorni fino all'ultimo carico previsto.</li>
             </ul>
             <p>Ogni bolla, fattura e riscontro sostituisce una stima con un dato reale. A fine ciclo non resta niente di stimato.</p>
             <h6 style="color:#a3154d">5. La probabilità di premio</h6>
-            <p>Il conto viene rifatto 4.000 volte, ogni volta spostando un po' i dati incerti: date dei carichi, peso di uscita, resa, capi, consumo di mangime, giacenze, siero, premi. La probabilità è la quota di volte in cui la resa meno il siero supera il minimo.</p>
+            <p>Il conto viene rifatto 4.000 volte, ogni volta spostando un po' i dati incerti: date dei carichi, peso di uscita, resa, capi, razione della curva, giacenze, sostituzione con il siero e sua sostanza secca, prezzo del siero, premi. La probabilità è la quota di volte in cui la resa meno il siero supera il minimo.</p>
             <p>Quanto si sposta ogni dato dipende da quanto è cambiato nei cicli passati. Segnare le date come confermate riduce l'incertezza sulle date da 5 giorni a 1; segnare i premi come comunicati la toglie del tutto.</p>
             <p>È una stima di modello, non una certezza: va letta insieme all'intervallo tra caso sfavorevole e favorevole.</p>
             <h6 style="color:#a3154d">6. Stato dei dati</h6>

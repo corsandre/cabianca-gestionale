@@ -234,5 +234,104 @@ class CicloFinito(unittest.TestCase):
         self.assertEqual(sim.probabilita, 0.0)                     # ciclo 6: sotto il minimo, senza dubbi
 
 
+# Curva di accrescimento e razione del PC (età, peso vivo, kg di s.s. al giorno per capo), come nel gestionale.
+CURVA_PC = (
+    (0, 26.0, 1.0), (7, 30.0, 1.3), (14, 34.0, 1.5), (21, 38.2, 1.7), (28, 42.8, 1.85), (35, 47.5, 2.0), (42, 52.3, 2.0),
+    (49, 57.2, 2.1), (56, 62.2, 2.2), (63, 67.3, 2.3), (70, 72.5, 2.4), (77, 77.7, 2.5), (84, 83.0, 2.6), (91, 88.4, 2.6),
+    (98, 93.8, 2.7), (105, 99.3, 2.7), (112, 104.8, 2.8), (119, 110.3, 2.8), (126, 115.8, 2.85), (133, 121.2, 2.85),
+    (140, 126.5, 2.9), (147, 131.7, 2.9), (154, 136.8, 2.9), (161, 141.8, 2.9), (168, 146.8, 2.95), (175, 151.6, 2.95),
+    (182, 156.2, 2.95), (189, 160.6, 3.0), (196, 164.9, 3.0), (203, 169.1, 3.1), (210, 173.0, 3.1), (217, 177.0, 3.1),
+    (224, 181.0, 3.1), (231, 184.8, 3.1), (238, 188.5, 3.1), (245, 192.0, 3.1), (252, 195.4, 3.1), (259, 198.6, 3.1),
+    (266, 201.7, 3.1), (273, 204.7, 3.1),
+)
+PESO_PC = tuple((e, p) for e, p, _ in CURVA_PC)
+RAZIONE_PC = tuple((e, r) for e, _, r in CURVA_PC)
+
+# Ciclo 05/2026 visto il giorno dell'arrivo: 1.873 suinetti (19 di Fattoria Ca' Bianca) a 28,8 kg (età 5 sulla curva),
+# 99 morti in 205 giorni, 24 scarti il 20/08 a 69,6 kg, carichi dal 30/11 al 10/12.
+# Reale: 746 t di mangime in cucina + 17.584 q di siero al 6,2% (≈ 105 t di s.s.) = circa 851 t di s.s., 1.743 capi a macello.
+ARRIVO_05 = S.Situazione(
+    oggi=date(2026, 5, 19), ultimo_giorno_pagato_prec=date(2026, 5, 11), mangime_bolle_kg=0, giacenza_iniziale_kg=0,
+    giacenza_oggi_kg=0, consumo_mangime_giorno_kg=0, capi_presenti=1873 - 19, cabianca_in_stalla=19, eta_media_giorni=5,
+    curva=PESO_PC, curva_razione=RAZIONE_PC, siero_ss_perc=6.2, siero_prezzo_medio_t=10.0,
+)
+SCENARIO_05 = S.Scenario(primo_carico=date(2026, 11, 30), ultimo_carico=date(2026, 12, 10), morti_giorno=99 / 205,
+                         siero_sost_perc=12.3, scarti_capi=24, scarti_peso_kg=69.6, scarti_data=date(2026, 8, 20), resa_perc=83.5)
+
+
+class RazioneDallaCurva(unittest.TestCase):
+    def test_ciclo_05_dall_arrivo_entro_il_10_per_cento(self):
+        # la curva al 100% sta un po' sopra il reale (i suinetti all'inizio mangiano meno): stima prudente
+        st = S.stima(ARRIVO_05, SCENARIO_05, NUOVO)
+        self.assertTrue(st.da_curva)
+        self.assertLess(abs(st.ss_futura_kg - 851000) / 851000, 0.10, st.ss_futura_kg)
+        self.assertGreater(st.ss_futura_kg, 851000)
+        self.assertLess(abs(st.siero_futuro_t - 1758) / 1758, 0.10, st.siero_futuro_t)
+        self.assertLess(abs(st.capi_macello - 1743), 30)
+
+    def test_la_sostituzione_divide_la_sostanza_secca(self):
+        st = S.stima(ARRIVO_05, SCENARIO_05, NUOVO)
+        self.assertAlmostEqual(st.siero_ss_futuro_kg / st.ss_futura_kg, 0.123, places=6)
+        self.assertAlmostEqual(st.mangime_residuo_kg + st.siero_ss_futuro_kg, st.ss_futura_kg, places=3)
+        self.assertAlmostEqual(st.siero_futuro_t, st.siero_ss_futuro_kg / 0.062 / 1000, places=6)
+        self.assertAlmostEqual(st.siero_futuro_eur, st.siero_futuro_t * 10.0, places=6)
+
+    def test_senza_siero_tutta_la_sostanza_secca_e_mangime(self):
+        st = S.stima(ARRIVO_05, S.con_scenario(SCENARIO_05, siero_sost_perc=0), NUOVO)
+        self.assertEqual(st.siero_futuro_t, 0)
+        self.assertAlmostEqual(st.mangime_residuo_kg, st.ss_futura_kg)
+
+    def test_piu_siero_indice_piu_basso(self):
+        poco = S.stima(ARRIVO_05, S.con_scenario(SCENARIO_05, siero_sost_perc=5), NUOVO).conto
+        tanto = S.stima(ARRIVO_05, S.con_scenario(SCENARIO_05, siero_sost_perc=20), NUOVO).conto
+        self.assertLess(tanto.indice, poco.indice)
+        self.assertGreater(tanto.resa_eur, poco.resa_eur)
+        self.assertGreater(tanto.siero_eur, poco.siero_eur)
+
+    def test_la_media_conta_il_siero_gia_usato(self):
+        # a metà ciclo: 400 t di mangime e 1.000 t di siero (62 t di s.s.) già consumati
+        meta = S.Situazione(**{**ARRIVO_05.__dict__, "mangime_bolle_kg": 400000, "siero_consegnato_t": 1000,
+                                 "oggi": date(2026, 9, 1), "eta_media_giorni": 110})
+        st = S.stima(meta, SCENARIO_05, NUOVO)
+        totale_ss = 400000 + 62000 + st.ss_futura_kg
+        self.assertAlmostEqual((62000 + st.siero_ss_futuro_kg) / totale_ss, 0.123, places=6)
+        # se il siero già usato supera la media scelta, il siero futuro è zero (mai negativo)
+        sopra = S.stima(meta, S.con_scenario(SCENARIO_05, siero_sost_perc=1), NUOVO)
+        self.assertTrue(sopra.media_superata)
+        self.assertEqual(sopra.siero_futuro_t, 0)
+
+    def test_scarti_previsti(self):
+        st = S.stima(ARRIVO_05, SCENARIO_05, NUOVO)
+        self.assertEqual(st.scarti_previsti, 24)
+        self.assertAlmostEqual(st.carne_scarti_prevista_kg, 24 * 69.6 * (1 - 0.1638) * 0.5)
+        senza = S.stima(ARRIVO_05, S.con_scenario(SCENARIO_05, scarti_capi=0), NUOVO)
+        self.assertLess(st.ss_futura_kg, senza.ss_futura_kg)           # gli scarti partiti non mangiano più
+        # con un carico di scarti già registrato non si prevedono altri scarti
+        fatti = S.Situazione(**{**ARRIVO_05.__dict__, "carichi": (S.Carico(capi=24, peso_vivo_kg=69.6, scarto=True),)})
+        self.assertEqual(S.stima(fatti, SCENARIO_05, NUOVO).scarti_previsti, 0)
+
+    def test_i_suini_di_fattoria_ca_bianca_mangiano_ma_non_contano(self):
+        senza = S.Situazione(**{**ARRIVO_05.__dict__, "cabianca_in_stalla": 0})
+        a, b = S.stima(ARRIVO_05, SCENARIO_05, NUOVO), S.stima(senza, SCENARIO_05, NUOVO)
+        self.assertGreater(a.ss_futura_kg, b.ss_futura_kg)
+        self.assertAlmostEqual(a.capi_macello, b.capi_macello)
+
+    def test_prezzo_di_pareggio_e_grafico(self):
+        p = S.prezzo_pareggio_siero(ARRIVO_05, SCENARIO_05, NUOVO)
+        self.assertTrue(5 < p < 40, p)
+        punti = S.margine_per_sostituzione(ARRIVO_05, SCENARIO_05, NUOVO)
+        self.assertEqual([v for v, _ in punti], list(range(0, 31, 2)))
+
+    def test_passo_della_somma_trascurabile(self):
+        # la somma a passi di 3,5 giorni resta entro lo 0,1% di quella giorno per giorno
+        vecchio = S.PASSO_GIORNI
+        try:
+            S.PASSO_GIORNI = 0.25
+            fine = S.stima(ARRIVO_05, SCENARIO_05, NUOVO).ss_futura_kg
+        finally:
+            S.PASSO_GIORNI = vecchio
+        self.assertLess(abs(S.stima(ARRIVO_05, SCENARIO_05, NUOVO).ss_futura_kg - fine) / fine, 0.001)
+
+
 if __name__ == "__main__":
     unittest.main()

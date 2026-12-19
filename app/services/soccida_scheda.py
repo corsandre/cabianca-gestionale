@@ -61,7 +61,7 @@ def gma(d):
 
 # ── Scenario di prova dai parametri della pagina ────────────────────────────
 
-CAMPI_PROVA = ("primo", "ultimo", "conf", "peso", "resa", "premi", "morti", "giac")
+CAMPI_PROVA = ("primo", "ultimo", "conf", "peso", "resa", "premi", "morti", "giac", "sost", "scarti")
 
 
 def scenario_di_prova(standard, sit, args):
@@ -87,6 +87,8 @@ def scenario_di_prova(standard, sit, args):
         date_confermate=(args.get("conf") == "1") if "conf" in args or "primo" in args else standard.date_confermate,
         peso_extra_kg=numero("peso", standard.peso_extra_kg), resa_perc=numero("resa", standard.resa_perc),
         premi_perc=numero("premi", standard.premi_perc), morti_giorno=numero("morti", standard.morti_giorno),
+        siero_sost_perc=max(0.0, numero("sost", standard.siero_sost_perc)),
+        scarti_capi=max(0, round(numero("scarti", standard.scarti_capi))),
     )
     sit2 = replace(sit, giacenza_iniziale_kg=numero("giac", sit.giacenza_iniziale_kg))
     return sce, sit2, (sce != standard or sit2 != sit)
@@ -215,10 +217,17 @@ def _righe_conto(st, sit, sce, par, contratto, fuori_kg=0):
          f"Bolle {n0(sit.mangime_bolle_kg)}" + (f" (di cui {n0(fuori_kg)} fuori cucina)" if fuori_kg else "") + f" + giacenza iniziale {n0(sit.giacenza_iniziale_kg)} − silos {n0(sit.giacenza_oggi_kg)}",
          "Reale, giacenze stimate" if in_stalla else "Reale"),
     ]
-    if in_stalla:
+    if in_stalla and st.da_curva:
+        cab = f" più {sit.cabianca_in_stalla} di Fattoria Ca' Bianca" if sit.cabianca_in_stalla else ""
+        righe.append(("Mangime fino a fine ciclo", f"{n0(st.mangime_residuo_kg)} kg",
+                      f"Razione della curva al 100% per i capi in stalla{cab}, giorno per giorno fino al {gm(sce.ultimo_carico)}: "
+                      f"{n0(st.ss_futura_kg)} kg di sostanza secca, di cui {n0(st.siero_ss_futuro_kg)} dal siero "
+                      f"(sostituzione media del ciclo {n1(sce.siero_sost_perc)}%)", "Stimato"))
+    elif in_stalla:
         righe.append(("Mangime fino a fine ciclo", f"{n0(st.mangime_residuo_kg)} kg",
                       f"{n0(sit.consumo_mangime_giorno_kg)} kg al giorno pieni fino al {gm(sce.primo_carico)}, poi a calare "
-                      f"fino al {gm(sce.ultimo_carico)}: {n1(st.giorni_equivalenti)} giorni pieni equivalenti", "Stimato"))
+                      f"fino al {gm(sce.ultimo_carico)}: {n1(st.giorni_equivalenti)} giorni pieni equivalenti "
+                      f"(la curva non ha la razione su tutti i punti)", "Stimato"))
     righe.append(("Mangime totale", f"{n0(c.mangime_kg)} kg", "Consumato più quello ancora da consumare",
                   "Stimato" if in_stalla else "Reale"))
     pezzi = []
@@ -228,6 +237,8 @@ def _righe_conto(st, sit, sce, par, contratto, fuori_kg=0):
         pezzi.append(f"{n0(st.carne.kg_da_riscontrare)} kg partiti, resa {n1(st.carne.resa_usata * 100)}%")
     if st.carne.kg_scarti:
         pezzi.append(f"{n0(st.carne.kg_scarti)} kg di scarti al {n0(contratto.quota_scarti_perc)}%")
+    if st.scarti_previsti:
+        pezzi.append(f"{n0(st.carne_scarti_prevista_kg)} kg di scarti previsti ({n0(st.scarti_previsti)} capi a {n1(sce.scarti_peso_kg)} kg, al {n0(contratto.quota_scarti_perc)}%)")
     if in_stalla:
         pezzi.append(f"{n0(st.capi_macello)} capi × {n1(st.peso_uscita_kg)} kg × {n1(sce.resa_perc)}%")
     righe += [
@@ -238,7 +249,8 @@ def _righe_conto(st, sit, sce, par, contratto, fuori_kg=0):
         ("Resa", eur(c.resa_eur), f"Valore × carne valida, più {n1(c.premi_perc)}% di premi",
          "Premi comunicati" if par.premi_noti else "Premi stimati"),
         ("Siero", eur(c.siero_eur), f"{eur(fatturato)} fatturati con IVA, {eur(st.siero_da_fatturare_eur)} consegnati da fatturare, "
-                                     f"{eur(st.siero_futuro_eur)} stimati", ""),
+                                     f"{eur(st.siero_futuro_eur)} stimati"
+                                     + (f" ({n0(st.siero_futuro_t)} t al {n1(sit.siero_ss_perc)}% di s.s., a {n1(st.siero_prezzo_futuro_t, 2)} €/t)" if st.da_curva else ""), ""),
         ("Minimo del ciclo", eur(c.minimo_eur), f"{eur(contratto.minimo_annuo)} / {contratto.giorni_anno} × {n0(c.giorni)} giorni, "
                                                  f"dal {gm(sit.ultimo_giorno_pagato_prec + timedelta(days=1))} al {gm(sce.ultimo_carico)}",
          "Date confermate" if sce.date_confermate else "Dipende dalla data"),
@@ -302,6 +314,20 @@ def _dati_da_aggiornare(ciclo, par, sit, sce, st, dettagli, contratto, url):
             "valore": f"{n0(sit.giacenza_iniziale_kg)} kg", "fonte": "Mai inserita: conta zero" if par.giacenza_iniziale_kg is None else "Da Impostazioni Soccida",
             "peso": peso(S.Variazione(mangime_kg=1000)), "peso_testo": "Ogni tonnellata vale circa {}",
             "azione": "Inserisci il dato comunicato a Veronesi a inizio ciclo.", "link": ("Impostazioni Soccida", url("impostazioni") + "#ciclo")})
+    if in_stalla and st.da_curva:
+        voci.append({
+            "nome": "Sostituzione media con il siero", "stato": "Ipotesi", "valore": f"{n1(sce.siero_sost_perc)}% su tutto il ciclo",
+            "fonte": f"Finora {n1(S.sostituzione_reale(st.mangime_finora_kg, sit.siero_consegnato_t, sit.siero_ss_perc))}%; "
+                     f"siero al {n1(sit.siero_ss_perc)}% di s.s. ({dettagli['siero']['ss_fonte']})",
+            "peso": peso(S.Variazione(siero_sost_punti=3)), "peso_testo": "3 punti valgono circa {}",
+            "azione": "Scegli la media che pensi di tenere con lo slider dello scenario, poi salvala come standard.",
+            "link": ("Scenario", "#scenario")})
+        voci.append({
+            "nome": "Razione della curva", "stato": "Ipotesi", "valore": "Al 100%",
+            "fonte": f"Curva di accrescimento (la stessa del PC). Ultimi {D.GIORNI_MEDIA} giorni: {n0(sit.consumo_mangime_giorno_kg)} kg di mangime al giorno in cucina",
+            "peso": peso(S.Variazione(razione_frazione=0.05)), "peso_testo": "5% di razione vale circa {}",
+            "azione": "Niente da fare: i pasti registrati sostituiscono la stima giorno per giorno.",
+            "link": None})
     if st.siero_da_fatturare_eur > 0:
         voci.append({
             "nome": "Siero consegnato, non fatturato", "stato": "Stimato",
@@ -414,6 +440,24 @@ def _animali(ciclo, par, contratto):
     return righe
 
 
+def _siero(sit, sce, contratto, st):
+    """Riquadro dello slider del siero: margine al variare della sostituzione media e prezzo di pareggio."""
+    if not st.da_curva:
+        return None
+    punti = S.margine_per_sostituzione(sit, sce, contratto)
+    massimo = max(abs(m) for _, m in punti) or 1
+    migliore = max(punti, key=lambda x: x[1])[0]
+    colonne = [{"sost": v, "valore": seur(m), "positivo": m >= 0, "altezza": max(1.0, abs(m) / massimo * 100),
+                "attuale": abs(v - sce.siero_sost_perc) < 1, "migliore": v == migliore,
+                "titolo": f"Sostituzione media {v}%: {seur(m)} sul minimo"} for v, m in punti]
+    pareggio = S.prezzo_pareggio_siero(sit, sce, contratto)
+    return {"colonne": colonne, "pareggio": n1(pareggio, 2) if pareggio else None,
+            "conviene": pareggio is not None and pareggio > st.siero_prezzo_futuro_t,
+            "prezzo": n1(st.siero_prezzo_futuro_t, 2), "prezzo_medio": bool(sit.siero_prezzo_medio_t),
+            "finora": n1(S.sostituzione_reale(st.mangime_finora_kg, sit.siero_consegnato_t, sit.siero_ss_perc)),
+            "superata": st.media_superata, "t": n0(st.siero_futuro_t), "eur": eur(st.siero_futuro_eur)}
+
+
 # ── La scheda ───────────────────────────────────────────────────────────────
 
 def scheda(ciclo, par, args, url, oggi=None):
@@ -471,6 +515,8 @@ def scheda(ciclo, par, args, url, oggi=None):
         "per_peso": _per_peso(sit, sce, contratto, premi_noti) if in_stalla else [],
         "griglia": _griglia(sit, sce, contratto, premi_noti) if in_stalla else None,
         "leve": _leve(sit, sce, contratto, c.margine_eur),
+        "siero_prova": _siero(sit, sce, contratto, st) if in_stalla else None,
+        "scarti_previsti": st.scarti_previsti, "scarti_gia_fatti": any(x.scarto for x in sit.carichi),
         # elenchi
         "dati": _dati_da_aggiornare(ciclo, par, sit, sce, st, dettagli, contratto, url),
         "da_fare": _da_fare(ciclo, par, sit, dettagli),
