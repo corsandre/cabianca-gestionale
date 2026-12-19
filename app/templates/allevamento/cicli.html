@@ -9,7 +9,6 @@
 {% macro t(v) -%}{%- if v is none -%}<span class="text-muted">–</span>{%- else -%}{{ n(v / 1000, 1) }}{%- endif -%}{%- endmacro %}
 
 {% block extra_head %}
-{% include "_tabelle_schede.html" %}
 <style>
 .cb-cicli th, .cb-cicli td { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cb-cicli td.num, .cb-cicli th.num { text-align: right; }

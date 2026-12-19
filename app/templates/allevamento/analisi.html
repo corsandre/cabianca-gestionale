@@ -232,7 +232,7 @@
     </section>
     <section class="card">
       <div class="card-head"><div><h2>Medie per pasto</h2><p id="c-pasti-sub"></p></div></div>
-      <div class="tablewrap" style="max-height:none"><table class="data" id="t-pasti"></table></div>
+      <div class="tablewrap" style="max-height:none"><table class="data a-schede" id="t-pasti"></table></div>
       <div class="foot" id="pasti-foot"></div>
     </section>
   </div>
@@ -242,7 +242,7 @@
       <div class="card-head"><div><h2>Mortalità</h2><p id="c-mort-sub"></p></div><button class="tbtn" type="button" data-table="mort">Tabella</button></div>
       <div class="plot short" data-plot="mort"><canvas aria-label="Capi morti nel tempo" role="img"></canvas></div>
       <div class="tablewrap" data-tablefor="mort" hidden></div>
-      <div class="events"><table class="data" id="t-eventi"></table></div>
+      <div class="events"><table class="data a-schede" id="t-eventi" data-primo="titolo"></table></div>
     </section>
     <section class="card">
       <div class="card-head"><div><h2>Mortalità per capannone</h2><p id="c-cap-sub"></p></div><button class="tbtn" type="button" data-table="cap">Tabella</button></div>
@@ -254,7 +254,7 @@
 
   <section class="card">
     <div class="card-head"><div><h2>Riepilogo settimanale</h2><p>Settimane da lunedì a domenica; l'ultima può essere parziale.</p></div></div>
-    <div class="tablewrap" style="max-height:none"><table class="data" id="t-sett"></table></div>
+    <div class="tablewrap" style="max-height:none"><table class="data a-schede" id="t-sett" data-primo="titolo"></table></div>
   </section>
 </div>
 {% endif %}
@@ -479,7 +479,7 @@
   function tabellaDa(key) {
     const ch = charts[key], tw = document.querySelector(`[data-tablefor="${key}"]`);
     const f = fmtTab[key] || (v => nf(v, 2));
-    const t = el("table", { class: "data" }), th = el("thead"), hr = el("tr");
+    const t = el("table", { class: "data a-schede" }), th = el("thead"), hr = el("tr");
     hr.appendChild(el("th", {}, ""));
     ch.data.datasets.forEach(ds => hr.appendChild(el("th", {}, ds.label)));
     th.appendChild(hr); t.appendChild(th);

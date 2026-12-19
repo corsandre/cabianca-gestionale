@@ -106,15 +106,15 @@
     </div>
     {% if recent %}
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 a-schede">
             <thead><tr>
                 <th>Data</th><th>Descrizione</th><th>Fonte</th><th>Categoria</th><th>Pagamento</th><th>Banca</th><th class="text-end">Importo</th>
             </tr></thead>
             <tbody>
                 {% for t in recent %}
                 <tr>
-                    <td class="small">{{ t.date.strftime('%d/%m/%Y') }}</td>
-                    <td>{{ t.description[:50] if t.description else '-' }}</td>
+                    <td class="small titolo">{{ t.date.strftime('%d/%m/%Y') }}</td>
+                    <td class="sotto">{{ t.description[:50] if t.description else '-' }}</td>
                     <td><span class="badge badge-{{ t.source }}">{{ t.source|upper }}</span></td>
                     <td>
                         {% if t.category %}
@@ -143,7 +143,7 @@
                         <i class="bi bi-clock text-warning" title="In attesa di riconciliazione"></i>
                         {% endif %}
                     </td>
-                    <td class="text-end fw-bold {% if t.type == 'entrata' %}text-cb-dark-green{% else %}text-cb-gold{% endif %}">
+                    <td class="text-end fw-bold accanto {% if t.type == 'entrata' %}text-cb-dark-green{% else %}text-cb-gold{% endif %}">
                         {% if t.type == 'uscita' %}-{% endif %}&euro;{{ "{:,.2f}".format(t.amount) }}
                     </td>
                 </tr>

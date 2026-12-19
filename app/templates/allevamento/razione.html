@@ -44,7 +44,7 @@
     {% for cap in CAPANNONI %}
     <h6 class="text-uppercase small mb-1 mt-3" style="color:#c2185b">CAP {{ cap }}</h6>
     <div class="cb-card p-0 mb-2" style="overflow-x:auto">
-        <table class="table table-sm table-bordered mb-0" style="min-width:600px;font-size:0.85rem">
+        <table class="table table-sm table-bordered mb-0 cb-razione" style="min-width:600px;font-size:0.85rem">
             <thead class="table-light">
                 <tr>
                     <th style="width:60px">Box</th>
@@ -75,6 +75,15 @@
         </table>
     </div>
     {% endfor %}
+    <style>
+    /* 3.8.1: sul telefono la griglia box × giorni sta nello schermo invece di scorrere di lato */
+    @media (max-width: 575.98px) {
+        table.cb-razione { min-width: 0 !important; width: 100%; table-layout: fixed; font-size: 0.72rem !important; }
+        table.cb-razione th, table.cb-razione td { padding: 2px 1px !important; }
+        table.cb-razione th:first-child { width: 30px !important; }
+        table.cb-razione input { min-width: 0 !important; width: 100%; font-size: 0.8rem !important; padding: 4px 0 !important; }
+    }
+    </style>
 
     <div class="mt-3">
         <button type="submit" class="btn" style="background:#c2185b;color:#fff">

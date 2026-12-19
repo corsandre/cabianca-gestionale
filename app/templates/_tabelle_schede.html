@@ -1,11 +1,14 @@
 {# Tabelle «a schede» sul telefono (3.8.1): sotto i 576 px di larghezza ogni riga della tabella diventa una scheda,
    con l'etichetta della colonna accanto a ogni valore, invece di una tabella larga da scorrere di lato.
-   Uso: <table class="a-schede"> e su ogni <td> data-label="Nome della colonna". Classi delle celle:
+   Uso: <table class="a-schede">. Le etichette le mette da sole lo script qui sotto, dalle intestazioni della
+   tabella (anche con celle unite e per le tabelle disegnate in JavaScript); un data-label scritto a mano vince.
+   Con data-primo="titolo" sulla tabella la prima colonna fa da titolo della scheda (così anche quando
+   l'intestazione della prima colonna è vuota). Classi delle celle:
    - titolo: in alto a sinistra, in grassetto, senza etichetta;
    - accanto: in alto a destra, sulla stessa riga del titolo, senza etichetta;
    - sotto: testo lungo a tutta larghezza, senza etichetta (o con l'etichetta sopra se ha data-label);
    - nascosta-tel: non si mostra sul telefono.
-   Sul computer la tabella resta com'è. #}
+   Sul computer la tabella resta com'è. Incluso una volta sola in base.html. #}
 <style>
 @media (max-width: 575.98px) {
     table.a-schede { min-width: 0 !important; width: 100% !important; }
@@ -16,7 +19,7 @@
     table.a-schede tr:last-child { border-bottom: 0; }
     table.a-schede td { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
                         padding: 1px 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important;
-                        background: none; min-width: 0; overflow-wrap: anywhere; }
+                        background: none; min-width: 0 !important; overflow-wrap: anywhere; }
     table.a-schede td::before { content: attr(data-label); flex: 0 0 auto; max-width: 55%; text-align: left; color: #6c6f7a; font-size: 13px; }
     table.a-schede td:not([data-label]), table.a-schede td[data-label=""] { display: block; text-align: left !important; }
     table.a-schede td:not([data-label])::before, table.a-schede td[data-label=""]::before { content: none; }
@@ -29,3 +32,51 @@
     table.a-schede td.nascosta-tel { display: none; }
 }
 </style>
+<script>
+(function () {
+    // Etichette delle tabelle «a schede»: per ogni cella, il testo dell'intestazione della sua colonna.
+    // Tiene conto di colspan e rowspan; salta le celle che hanno già un'etichetta o un ruolo (titolo, accanto, sotto)
+    // e quelle che occupano tutta la riga (note, avvisi).
+    function testo(th) { return (th.innerText || th.textContent || '').replace(/\s+/g, ' ').trim(); }
+    function etichetta(t) {
+        const righeTesta = t.tHead ? t.tHead.rows : [];
+        const intest = [];
+        if (righeTesta.length) {
+            for (const th of righeTesta[righeTesta.length - 1].cells) {
+                for (let k = 0; k < (th.colSpan || 1); k++) intest.push(testo(th));
+            }
+        }
+        const primoTitolo = t.dataset.primo === 'titolo' || (intest.length && intest[0] === '');
+        for (const corpo of t.tBodies) {
+            const occupate = [];          // per colonna: quante righe ancora occupate da un rowspan sopra
+            for (const tr of corpo.rows) {
+                let col = 0;
+                for (const td of tr.cells) {
+                    while (occupate[col] > 0) col++;
+                    const span = td.colSpan || 1;
+                    if (td.rowSpan > 1) for (let k = 0; k < span; k++) occupate[col + k] = td.rowSpan;
+                    const ruolo = td.classList.contains('titolo') || td.classList.contains('accanto') || td.classList.contains('sotto');
+                    if (!ruolo && !td.hasAttribute('data-label') && span < Math.max(intest.length, 2)) {
+                        if (!intest.length) td.classList.add(col === 0 ? 'titolo' : col === 1 ? 'accanto' : 'sotto');
+                        else if (col === 0 && primoTitolo) td.classList.add('titolo');
+                        else td.setAttribute('data-label', intest[col] || '');
+                    }
+                    col += span;
+                }
+                for (let k = 0; k < occupate.length; k++) if (occupate[k] > 0) occupate[k]--;
+            }
+        }
+    }
+    let inAttesa = false;
+    function tutte() { inAttesa = false; document.querySelectorAll('table.a-schede').forEach(etichetta); }
+    function presto() { if (!inAttesa) { inAttesa = true; requestAnimationFrame(tutte); } }
+    document.addEventListener('DOMContentLoaded', function () {
+        tutte();
+        // le tabelle disegnate o ridisegnate in JavaScript (Analisi) si etichettano appena cambiano
+        new MutationObserver(function (m) {
+            if (m.some(x => x.type === 'childList' && (x.target.closest && x.target.closest('table.a-schede, [data-tablefor]') ||
+                    [...x.addedNodes].some(n => n.nodeType === 1 && (n.matches('table.a-schede') || n.querySelector && n.querySelector('table.a-schede')))))) presto();
+        }).observe(document.body, {childList: true, subtree: true});
+    });
+})();
+</script>

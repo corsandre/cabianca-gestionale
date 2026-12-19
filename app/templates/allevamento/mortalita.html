@@ -37,7 +37,7 @@
 
 <!-- Griglia mortalità settimanale -->
 <div class="cb-card p-0 mb-4" style="overflow-x:auto">
-    <table class="table table-sm table-bordered mb-0" style="min-width:600px">
+    <table class="table table-sm table-bordered mb-0 a-schede" data-primo="titolo" style="min-width:600px">
         <thead class="table-light">
             <tr>
                 <th style="width:100px">Capannone</th>
@@ -82,7 +82,7 @@
 </h6>
 <div class="cb-card p-0" style="overflow-x:auto">
     {% if pagination and pagination.items %}
-    <table class="table table-sm mb-0 align-middle">
+    <table class="table table-sm mb-0 align-middle a-schede" data-primo="titolo">
         <thead class="table-light">
             <tr>
                 <th>Data</th><th>CAP</th><th>Box</th><th>Capi</th><th>Causa</th><th>Note</th>
