@@ -1,0 +1,31 @@
+{# Tabelle «a schede» sul telefono (3.8.1): sotto i 576 px di larghezza ogni riga della tabella diventa una scheda,
+   con l'etichetta della colonna accanto a ogni valore, invece di una tabella larga da scorrere di lato.
+   Uso: <table class="a-schede"> e su ogni <td> data-label="Nome della colonna". Classi delle celle:
+   - titolo: in alto a sinistra, in grassetto, senza etichetta;
+   - accanto: in alto a destra, sulla stessa riga del titolo, senza etichetta;
+   - sotto: testo lungo a tutta larghezza, senza etichetta (o con l'etichetta sopra se ha data-label);
+   - nascosta-tel: non si mostra sul telefono.
+   Sul computer la tabella resta com'è. #}
+<style>
+@media (max-width: 575.98px) {
+    table.a-schede { min-width: 0 !important; width: 100% !important; }
+    table.a-schede thead { display: none; }
+    table.a-schede tbody { display: block; }
+    table.a-schede tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px;
+                        padding: 10px 0; border-bottom: 1px solid #e7e8ec; }
+    table.a-schede tr:last-child { border-bottom: 0; }
+    table.a-schede td { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+                        padding: 1px 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important;
+                        background: none; min-width: 0; overflow-wrap: anywhere; }
+    table.a-schede td::before { content: attr(data-label); flex: 0 0 auto; max-width: 55%; text-align: left; color: #6c6f7a; font-size: 13px; }
+    table.a-schede td:not([data-label]), table.a-schede td[data-label=""] { display: block; text-align: left !important; }
+    table.a-schede td:not([data-label])::before, table.a-schede td[data-label=""]::before { content: none; }
+    table.a-schede td.titolo { grid-column: 1; grid-row: 1; display: block; text-align: left !important; font-weight: 600; }
+    table.a-schede td.accanto { grid-column: 2; grid-row: 1; display: block; text-align: right !important; white-space: nowrap !important; }
+    table.a-schede td.titolo::before, table.a-schede td.accanto::before { content: none; }
+    table.a-schede td.sotto { display: block; text-align: left !important; }
+    table.a-schede td.sotto::before { display: block; max-width: none; }
+    table.a-schede td.sotto:not([data-label])::before { content: none; }
+    table.a-schede td.nascosta-tel { display: none; }
+}
+</style>

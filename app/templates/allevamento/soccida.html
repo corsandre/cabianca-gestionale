@@ -4,6 +4,7 @@
    Le prove dello scenario sono parametri dell'indirizzo (?primo=…&ultimo=…): la pagina si ricalcola sul server. #}
 
 {% block extra_head %}
+{% include "_tabelle_schede.html" %}
 <style>
 .cb-soc { --ink:#1d1922; --ink2:#55525c; --bordo:rgba(29,25,34,.1); --riga:#e7e8ec; --fondo2:#f7f8fa; --rosa:#c2185b; --rosa-ink:#a3154d;
   --rosa-tenue:#fbe6ee; --rosa-medio:#e58aae; --grigio:#d9dbe1; --blu:#2a78d6; --arancio:#eb6834;
@@ -71,7 +72,10 @@
 .cb-soc .siero-colonne .su { display:flex; align-items:flex-end; border-bottom:1px solid #8a8791; }
 .cb-soc .siero-colonne .giu { display:flex; align-items:flex-start; }
 .cb-soc .siero-colonne i { display:block; width:100%; border-radius:3px; }
-.cb-soc .siero-colonne .et { font-size:11px; color:var(--ink2); text-align:center; white-space:nowrap; padding-top:3px; }
+.cb-soc .siero-colonne .et { font-size:11px; color:var(--ink2); text-align:center; white-space:nowrap; padding-top:3px; overflow:hidden; }
+/* 3.8.1: le griglie della scheda non si allargano oltre lo schermo per colpa di un figlio largo (grafico del siero) */
+.cb-soc #frm-prova > *, .cb-soc .riquadro > *, .cb-soc .campi > * { min-width:0; }
+@media (max-width:575px) { .cb-soc .siero-colonne .et.dispari { visibility:hidden; } .cb-soc .siero-colonne .et { font-size:10px; } }
 .cb-soc .asse { display:flex; gap:2px; border-top:1px solid #c9cbd2; padding-top:4px; }
 .cb-soc .asse > div { flex:1 1 0; min-width:0; font-size:11px; color:var(--ink2); text-align:center; white-space:nowrap; }
 .cb-soc .meta { position:absolute; left:0; right:0; bottom:50%; border-top:1px dashed #8a8791; height:0 !important; flex:none !important; }
@@ -247,7 +251,7 @@
                 {% for c in sp.colonne %}<a href="{{ url_for('allevamento.soccida', primo=s.sce.primo_carico.isoformat(), ultimo=s.sce.ultimo_carico.isoformat(), conf='1' if s.sce.date_confermate else '0', peso=s.sce.peso_extra_kg, resa=s.sce.resa_perc, morti=s.sce.morti_giorno, premi=s.sce.premi_perc, giac=s.giacenza_iniziale, sost=c.sost, scarti=s.sce.scarti_capi) }}#siero-prova" title="{{ c.titolo }}" aria-label="{{ c.titolo }}" class="{{ 'attuale' if c.attuale }}">
                     <span class="su">{% if c.positivo %}<i style="height:{{ c.altezza }}%;background:var(--blu)"></i>{% endif %}</span>
                     <span class="giu">{% if not c.positivo %}<i style="height:{{ c.altezza }}%;background:var(--arancio)"></i>{% endif %}</span>
-                    <span class="et">{{ c.sost }}%{% if c.migliore %} ★{% endif %}</span></a>{% endfor %}
+                    <span class="et{{ ' dispari' if loop.index is even and not c.migliore and not c.attuale }}">{{ c.sost }}%{% if c.migliore %}★{% endif %}</span></a>{% endfor %}
             </div>
             <div class="nota">
                 {% if sp.pareggio %}Aumentare il siero conviene finché costa meno di <b>{{ sp.pareggio }} €/t</b> (prezzo usato {{ sp.prezzo }} €/t{{ ': conviene' if sp.conviene else ': non conviene' }}).{% endif %}
@@ -364,9 +368,9 @@
 <section id="conto" class="carta">
     <h2>Il conto, passo per passo</h2>
     <div class="nota">Lo stesso calcolo dell'Excel, con i valori dello scenario{{ ' di prova' if s.in_prova else ' standard' }}.</div>
-    <div class="scorri"><table style="min-width:620px">
+    <div class="scorri"><table class="a-schede" style="min-width:620px">
         <thead><tr><th>Voce</th><th class="num">Valore</th><th>Come si ottiene</th><th>Stato</th></tr></thead>
-        <tbody>{% for r in s.righe %}<tr><td>{{ r.voce }}</td><td class="num" style="font-size:15px">{{ r.valore }}</td><td class="nota">{{ r.come }}</td><td class="nota" style="white-space:nowrap">{{ r.stato }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for r in s.righe %}<tr><td class="titolo">{{ r.voce }}</td><td class="num accanto" style="font-size:15px">{{ r.valore }}</td><td class="nota sotto">{{ r.come }}</td><td class="nota sotto" style="white-space:nowrap">{% if r.stato %}<span class="d-sm-none">· </span>{{ r.stato }}{% endif %}</td></tr>{% endfor %}</tbody>
     </table></div>
 </section>
 
@@ -380,15 +384,15 @@
     {% if foto %}
     <div class="nota">Salvato il {{ foto.creata_il.strftime('%d/%m/%Y alle %H:%M') }}{% if foto.operatore %} da {{ foto.operatore }}{% endif %}{% if foto.nota %} · {{ foto.nota }}{% endif %}.
         Questi numeri non cambiano più: la tabella dei cicli usa questi. Accanto, quelli ricalcolati adesso.</div>
-    <div class="scorri"><table style="min-width:520px">
+    <div class="scorri"><table class="a-schede" style="min-width:520px">
         <thead><tr><th>Voce</th><th class="num">Salvato</th><th class="num">Adesso</th><th class="num">Differenza</th></tr></thead>
         <tbody>
         {% for chiave, voce, dec in [('mangime_consumato_kg', 'Mangime consumato (kg)', 0), ('giacenza_iniziale_kg', 'Giacenza iniziale (kg)', 0), ('giacenza_finale_kg', 'Giacenza finale (kg)', 0),
                                    ('carne_kg', 'Carne valida (kg)', 0), ('capi_usciti', 'Capi consegnati', 0), ('indice', 'Indice di conversione', 3), ('premi_perc', 'Premi %', 2),
                                    ('resa_eur', 'Resa €', 2), ('siero_eur', 'Siero €', 2), ('minimo_eur', 'Minimo €', 2), ('pagato_eur', 'Pagato da Veronesi €', 2), ('netto_eur', 'Netto €', 2)] %}
         {% set a = foto_dati.get(chiave) %}{% set b = correnti.get(chiave) if correnti else none %}
-        <tr><td>{{ voce }}</td><td class="num">{{ eu(a, dec) }}</td><td class="num nota">{{ eu(b, dec) }}</td>
-            <td class="num">{% if a is not none and b is not none and (a - b)|abs > 0.005 %}<span class="pillola st-dafare">{{ eu(b - a, dec) }}</span>{% else %}<span class="nota">=</span>{% endif %}</td></tr>
+        <tr><td class="titolo">{{ voce }}</td><td class="num" data-label="Salvato">{{ eu(a, dec) }}</td><td class="num nota" data-label="Adesso">{{ eu(b, dec) }}</td>
+            <td class="num" data-label="Differenza">{% if a is not none and b is not none and (a - b)|abs > 0.005 %}<span class="pillola st-dafare">{{ eu(b - a, dec) }}</span>{% else %}<span class="nota">=</span>{% endif %}</td></tr>
         {% endfor %}
         </tbody>
     </table></div>
@@ -416,19 +420,19 @@
 <section id="controlli" class="due">
     <div class="carta">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h2>Entrate e uscite</h2><span class="nota">lette da Spostamenti</span></div>
-        <div class="scorri"><table style="min-width:430px">
+        <div class="scorri"><table class="a-schede" style="min-width:430px">
             <thead><tr><th>Data</th><th>Tipo</th><th class="num">Capi</th><th class="num">Peso vivo</th><th>Nel conto</th></tr></thead>
-            <tbody>{% for a in s.animali %}<tr><td>{{ a.data }}</td><td>{{ a.tipo }}</td><td class="num">{{ a.capi }}</td><td class="num">{{ a.peso }}</td>
-                <td>{% if a.da_fare %}<span class="pillola st-dafare">Da fare</span> {% endif %}{{ a.conto }}</td></tr>{% endfor %}</tbody>
+            <tbody>{% for a in s.animali %}<tr><td class="titolo">{{ a.tipo }}</td><td class="accanto">{{ a.data }}</td><td class="num" data-label="Capi">{{ a.capi }}</td><td class="num" data-label="Peso vivo">{{ a.peso }}</td>
+                <td class="sotto nota">{% if a.da_fare %}<span class="pillola st-dafare">Da fare</span> {% endif %}{{ a.conto }}</td></tr>{% endfor %}</tbody>
         </table></div>
         <div class="riquadro"><div>Entrate e uscite si registrano in Spostamenti. All'uscita di un camion si aggiunge il riscontro del macello quando arriva.</div>
             <div><a class="bottone pieno" href="{{ url_for('allevamento.spostamenti') }}">Apri Spostamenti</a></div></div>
     </div>
     <div class="carta">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h2>Siero: bolle e fatture</h2><span class="nota">bolle da Consegne, importi con IVA dalle fatture</span></div>
-        <div class="scorri"><table style="min-width:430px">
+        <div class="scorri"><table class="a-schede" style="min-width:430px">
             <thead><tr><th>Mese</th><th class="num">Carichi</th><th class="num">Bolle</th><th class="num">Fattura</th><th>Esito</th></tr></thead>
-            <tbody>{% for m in s.siero_mensile %}<tr><td>{{ m.mese }}</td><td class="num">{{ m.carichi }}</td><td class="num">{{ m.t }}</td><td class="num">{{ m.fattura }}</td><td>{{ m.esito }}</td></tr>{% endfor %}</tbody>
+            <tbody>{% for m in s.siero_mensile %}<tr><td class="titolo">{{ m.mese }}</td><td class="num" data-label="Carichi">{{ m.carichi }}</td><td class="num" data-label="Bolle">{{ m.t }}</td><td class="num" data-label="Fattura">{{ m.fattura }}</td><td data-label="Esito">{{ m.esito }}</td></tr>{% endfor %}</tbody>
         </table></div>
         <div class="nota">Bolle contro cucina, siero: {{ '{:,.0f}'.format(s.cucina.bolle_q).replace(',', '.') }} q consegnati, {{ '{:,.0f}'.format(s.cucina.cucina_q).replace(',', '.') }} q pesati in cucina.
             Mangime: {{ '{:,.0f}'.format(s.cucina.mangime_bolle_q).replace(',', '.') }} q in bolla{% if s.cucina.mangime_fuori_q %} (di cui {{ '{:,.0f}'.format(s.cucina.mangime_fuori_q).replace(',', '.') }} q fuori cucina, in un silos non collegato: in cucina non passano){% endif %}, {{ '{:,.0f}'.format(s.cucina.mangime_cucina_q).replace(',', '.') }} q pesati in cucina, {{ '{:,.0f}'.format(s.cucina.mangime_silos_q).replace(',', '.') }} q nei silos.</div>
